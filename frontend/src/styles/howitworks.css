@@ -1,0 +1,68 @@
+.how-it-works {
+  padding: 80px 20px;
+  background: #f8fafc;
+  text-align: center;
+}
+
+.how-it-works h2 {
+  font-size: 2.5rem;
+  color: #1e3a8a;
+  margin-bottom: 50px;
+}
+
+.steps {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 30px;
+}
+
+.step {
+  width: 250px;
+
+  background: white;
+
+  padding: 30px 20px;
+
+  border-radius: 18px;
+
+  box-shadow: 0 5px 15px rgba(0, 0, 0, 0.1);
+
+  transition: all 0.3s ease;
+}
+
+.step:hover {
+  transform: translateY(-10px);
+
+  box-shadow: 0 10px 25px rgba(0, 0, 0, 0.15);
+}
+
+.step-number {
+  width: 60px;
+  height: 60px;
+
+  margin: 0 auto 20px auto;
+
+  border-radius: 50%;
+
+  background: #2563eb;
+
+  color: white;
+
+  font-size: 24px;
+  font-weight: bold;
+
+  display: flex;
+  justify-content: center;
+  align-items: center;
+}
+
+.step h3 {
+  color: #1e3a8a;
+  margin-bottom: 15px;
+}
+
+.step p {
+  color: #64748b;
+  line-height: 1.6;
+}

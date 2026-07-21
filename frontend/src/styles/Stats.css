@@ -1,0 +1,16 @@
+.stats {
+  display: flex;
+
+  justify-content: center;
+
+  gap: 60px;
+
+  padding: 70px;
+
+  background: white;
+}
+
+.stats h1 {
+  color: #2563eb;
+  font-size: 3rem;
+}
