@@ -1,14 +1,49 @@
 const express = require("express");
 
-const router = express.Router();
-
 const {
-  createRequest,
-  getRequests
+    createRequest,
+    getRequests,
+    acceptRequest,
+    updateStatus,
+    deleteRequest
 } = require("../controllers/requestController");
 
-router.post("/request-mechanic", createRequest);
+const router = express.Router();
 
-router.get("/requests", getRequests);
+
+// Create a new roadside assistance request
+router.post(
+    "/request-mechanic",
+    createRequest
+);
+
+
+// Get all requests
+router.get(
+    "/requests",
+    getRequests
+);
+
+
+// Accept a request
+router.put(
+    "/accept-request/:id",
+    acceptRequest
+);
+
+
+// Update request status
+router.put(
+    "/update-status/:id",
+    updateStatus
+);
+
+
+// Delete request
+router.delete(
+    "/delete-request/:id",
+    deleteRequest
+);
+
 
 module.exports = router;
