@@ -1,4 +1,7 @@
 const express = require("express");
+const authenticateToken = require("../middleware/authMiddleware");
+const authorizeRoles = require("../middleware/roleMiddleware");
+
 
 const {
     applyMechanic,
@@ -14,6 +17,7 @@ const router = express.Router();
 // Apply to become a mechanic
 router.post(
     "/apply-mechanic",
+    authenticateToken,
     applyMechanic
 );
 
@@ -21,6 +25,8 @@ router.post(
 // Get all mechanic applications
 router.get(
     "/mechanic-applications",
+    authenticateToken,
+    authorizeRoles("admin"),
     getMechanicApplications
 );
 
@@ -28,21 +34,36 @@ router.get(
 // Get approved mechanics
 router.get(
     "/approved-mechanics",
+    authenticateToken,
     getApprovedMechanics
 );
 
 
 // Approve mechanic
 router.put(
+
     "/approve-mechanic/:id",
+
+    authenticateToken,
+
+    authorizeRoles("admin"),
+
     approveMechanic
+
 );
 
 
-// Reject mechanic
+//reject mechanic
 router.put(
+
     "/reject-mechanic/:id",
+
+    authenticateToken,
+
+    authorizeRoles("admin"),
+
     rejectMechanic
+
 );
 
 
