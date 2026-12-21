@@ -14,10 +14,11 @@ const {
 const router = express.Router();
 
 
-// Apply to become a mechanic
+// Apply to become a mechanic (authenticated customers only)
 router.post(
     "/apply-mechanic",
     authenticateToken,
+    authorizeRoles("customer"),
     applyMechanic
 );
 

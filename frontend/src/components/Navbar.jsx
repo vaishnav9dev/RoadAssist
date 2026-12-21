@@ -1,36 +1,78 @@
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
+import { useAuth } from "../context/AuthContext";
+import { getDashboardPathForRole } from "../services/api";
 import "../styles/navbar.css";
 
 function Navbar() {
-  return (
-    <nav>
-      <h2>RoadAssist</h2>
+  const navigate = useNavigate();
+  const { isAuthenticated, user, logout } = useAuth();
 
-      <div>
+  const handleLogout = async () => {
+    await logout();
+    navigate("/login", { replace: true });
+  };
+
+  const dashboardPath = getDashboardPathForRole(user?.role);
+
+  return (
+    <nav className="navbar">
+      <Link to="/" className="navbar-brand">
+        RoadAssist
+      </Link>
+
+      <div className="navbar-links">
         <Link to="/">Home</Link>
 
-        <Link to="/nearby">
-          Nearby Services
-        </Link>
+        {!isAuthenticated && (
+          <>
+            <Link to="/nearby">Nearby Services</Link>
+            <Link to="/customer">Customer Dashboard</Link>
+            <Link className="mechanic-btn" to="/become-mechanic">
+              Become a Mechanic
+            </Link>
+            <Link to="/login">Login</Link>
+            <Link to="/register" className="nav-primary-link">
+              Register
+            </Link>
+          </>
+        )}
 
-        <Link to="/customer">
-          Customer Dashboard
-        </Link>
+        {isAuthenticated && user?.role === "customer" && (
+          <>
+            <Link to="/request">Request Assistance</Link>
+            <Link className="mechanic-btn" to="/become-mechanic">
+              Become a Mechanic
+            </Link>
+            <Link to="/customer" className="nav-primary-link">
+              Customer Dashboard
+            </Link>
+            <button type="button" className="nav-logout-btn" onClick={handleLogout}>
+              Logout
+            </button>
+          </>
+        )}
 
-        <Link
-  className="mechanic-btn"
-  to="/become-mechanic"
->
-  Become Mechanic
-</Link>
+        {isAuthenticated && user?.role === "mechanic" && (
+          <>
+            <Link to={dashboardPath} className="nav-primary-link">
+              Mechanic Dashboard
+            </Link>
+            <button type="button" className="nav-logout-btn" onClick={handleLogout}>
+              Logout
+            </button>
+          </>
+        )}
 
-        <Link to="/login">
-          Login
-        </Link>
-
-        <Link to="/register">
-          Register
-        </Link>
+        {isAuthenticated && user?.role === "admin" && (
+          <>
+            <Link to={dashboardPath} className="nav-primary-link">
+              Admin Dashboard
+            </Link>
+            <button type="button" className="nav-logout-btn" onClick={handleLogout}>
+              Logout
+            </button>
+          </>
+        )}
       </div>
     </nav>
   );

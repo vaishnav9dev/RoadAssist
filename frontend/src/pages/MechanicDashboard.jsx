@@ -1,258 +1,229 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
 import { apiRequest } from "../services/api";
+import { useAuth } from "../context/AuthContext";
 import "../styles/mechanic.css";
 
 function MechanicDashboard() {
+  const navigate = useNavigate();
+  const location = useLocation();
+  const { user, logout } = useAuth();
 
   const [requests, setRequests] = useState([]);
-  const [loading,setLoading]=useState(true);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(location.state?.authError || "");
 
-const loadRequests = async () => {
-
-    try{
-
-        const data = await apiRequest("/requests");
-
-        setRequests(Array.isArray(data) ? data : []);
-
-        setLoading(false);
-
-    }
-
-    catch(error){
-
-        console.log(error);
-
-        setLoading(false);
-
-    }
-
-};
-
-const mechanic = {
-
-    id: 1,
-
-    name: "Vaishnav Mechanic"
-
-};
-
-const acceptJob = async(id)=>{
-
-try {
-
-await apiRequest(
-  `/accept-request/${id}`,
-
-{
-
-method:"PUT",
-
-body:JSON.stringify({
-
-mechanicId:mechanic.id,
-
-mechanicName:mechanic.name
-
-})
-
-}
-
-);
-
-loadRequests();
-
-} catch (error) {
-
-console.log(error);
-
-}
-
-}
-
-const updateStatus = async (id, status) => {
-
+  const loadRequests = useCallback(async () => {
     try {
+      const data = await apiRequest("/requests");
 
-        await apiRequest(
+      if (!Array.isArray(data)) {
+        throw new Error("Unexpected response from server.");
+      }
 
-            `/update-status/${id}`,
+      setRequests(data);
+      setError("");
+    } catch (err) {
+      setError(err.message || "Unable to load assigned jobs.");
 
-            {
+      if (err.status === 401) {
+        await logout();
+        navigate("/login", {
+          replace: true,
+          state: { authError: err.message }
+        });
+      }
+    } finally {
+      setLoading(false);
+    }
+  }, [logout, navigate]);
 
-                method: "PUT",
+  const acceptJob = async (id) => {
+    try {
+      setError("");
+      await apiRequest(`/accept-request/${id}`, {
+        method: "PUT"
+      });
 
-                body: JSON.stringify({
+      await loadRequests();
+    } catch (err) {
+      setError(err.message || "Unable to accept job.");
 
-                    status
+      if (err.status === 401) {
+        await logout();
+        navigate("/login", {
+          replace: true,
+          state: { authError: err.message }
+        });
+      }
+    }
+  };
 
-                })
+  const updateStatus = async (id, status) => {
+    try {
+      setError("");
+      await apiRequest(`/update-status/${id}`, {
+        method: "PUT",
+        body: JSON.stringify({ status })
+      });
 
-            }
+      await loadRequests();
+    } catch (err) {
+      setError(err.message || "Unable to update job status.");
 
-        );
+      if (err.status === 401) {
+        await logout();
+        navigate("/login", {
+          replace: true,
+          state: { authError: err.message }
+        });
+      }
+    }
+  };
 
+  useEffect(() => {
+    let active = true;
+
+    const fetchInitial = async () => {
+      if (!active) return;
+      await loadRequests();
+    };
+
+    fetchInitial();
+
+    const interval = setInterval(() => {
+      if (active) {
         loadRequests();
+      }
+    }, 3000);
 
-    }
+    return () => {
+      active = false;
+      clearInterval(interval);
+    };
+  }, [loadRequests]);
 
-    catch (error) {
+  const handleLogout = async () => {
+    await logout();
+    navigate("/login", { replace: true });
+  };
 
-        console.log(error);
-
-    }
-
-};
-
-
-
-useEffect(()=>{
-
-loadRequests();
-
-const interval=setInterval(loadRequests,3000);
-
-return()=>clearInterval(interval);
-
-},[]);
-
-  if(loading){
-      return(
+  if (loading) {
+    return (
       <h2>
         Loading Jobs...
       </h2>
-);
+    );
+  }
 
-}
+  const activeRequests = requests.filter(
+    (request) => request.status !== "Completed"
+  );
+
   return (
     <div style={{ padding: "20px" }}>
+      <button onClick={handleLogout}>Logout</button>
+
       <h1>Mechanic Dashboard</h1>
+      {user?.name && <p>Signed in as: <strong>{user.name}</strong></p>}
 
-      {requests
-        .filter(
-    request =>
-        request.assignedMechanicId === mechanic.id &&
-        request.status !== "Completed"
-)
-        .map((request) => (
+      {error && (
+        <p style={{ color: "red", margin: "12px 0" }}>
+          {error}
+        </p>
+      )}
 
-          <div
-            key={request.id}
-            style={{
-              border: "1px solid gray",
-              padding: "15px",
-              marginBottom: "15px"
-            }}
-          >
-            <h3>
-              {request.customerName}
-            </h3>
+      {!error && activeRequests.length === 0 && (
+        <p>No active jobs assigned to you yet.</p>
+      )}
 
-            <p>
-              Vehicle:
-              {" "}
-              {request.vehicleType}
-            </p>
+      {activeRequests.map((request) => (
+        <div
+          key={request.id}
+          style={{
+            border: "1px solid gray",
+            padding: "15px",
+            marginBottom: "15px"
+          }}
+        >
+          <h3>
+            {request.customerName}
+          </h3>
 
-            <p>
-              Problem:
-              {" "}
-              {request.problemType}
-            </p>
+          <p>
+            Vehicle:
+            {" "}
+            {request.vehicleType}
+          </p>
 
-            <p>
-              <strong>
-                Phone Number:
-              </strong>
-              {request.phoneNumber}
-              </p>
-            <p>
-              <strong>
-                Vehicle Number:
-                </strong>
-                {request.vehicleNumber}
-                </p>
+          <p>
+            Problem:
+            {" "}
+            {request.problemType}
+          </p>
 
-            <p>
-              <strong>Priority</strong>
-              {" "}
-              {request.priority}
-              </p>  
+          <p>
+            <strong>
+              Phone Number:
+            </strong>
+            {" "}
+            {request.phoneNumber}
+          </p>
+          <p>
+            <strong>
+              Vehicle Number:
+            </strong>
+            {" "}
+            {request.vehicleNumber}
+          </p>
 
-              <p>
-              <strong>Description</strong>
-              {request.problemDescription}
-              </p>
-            <p>
-              <strong>Requested At</strong>
-            {
-              new Date(request.createdAt).toLocaleString()
-            }
-            </p>
+          <p>
+            <strong>Priority:</strong>
+            {" "}
+            {request.priority}
+          </p>
 
-            <p>
-              Location:
-              {" "}
-              {request.location}
-            </p>
+          <p>
+            <strong>Description:</strong>
+            {" "}
+            {request.problemDescription}
+          </p>
+          <p>
+            <strong>Requested At:</strong>
+            {" "}
+            {new Date(request.createdAt).toLocaleString()}
+          </p>
 
-            <p>
-              Status:{request.status}
-            </p>  
-            <br/>
-            <button>Accept</button>
+          <p>
+            Location:
+            {" "}
+            {request.location}
+          </p>
 
-        {request.status === "Assigned" && (
+          <p>
+            Status: {request.status}
+          </p>
+          <br />
 
-<button
-onClick={() =>
-acceptJob(request.id)
-}
->
+          {request.status === "Assigned" && (
+            <button onClick={() => acceptJob(request.id)}>
+              Accept Job
+            </button>
+          )}
 
-Accept Job
+          {request.status === "Accepted" && (
+            <button onClick={() => updateStatus(request.id, "Repairing")}>
+              Start Repair
+            </button>
+          )}
 
-</button>
-
-)}
-
-        {request.status === "Accepted" && (
-
-<button
-onClick={() =>
-updateStatus(
-request.id,
-"Repairing"
-)
-}
->
-
-Start Repair
-
-</button>
-
-)}
-
-        {request.status === "Repairing" && (
-
-<button
-onClick={() =>
-updateStatus(
-request.id,
-"Completed"
-)
-}
->
-
-Complete Job
-
-</button>
-
-)}
-
-          </div>
-
-        ))}
+          {request.status === "Repairing" && (
+            <button onClick={() => updateStatus(request.id, "Completed")}>
+              Complete Job
+            </button>
+          )}
+        </div>
+      ))}
     </div>
   );
 }

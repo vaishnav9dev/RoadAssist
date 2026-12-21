@@ -1,10 +1,13 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
+import Navbar from "../components/Navbar";
 import { apiRequest } from "../services/api";
+import { useAuth } from "../context/AuthContext";
 import "../styles/request.css";
 
 function RequestPage() {
   const navigate = useNavigate();
+  const { logout } = useAuth();
   const [customerName, setCustomerName] = useState("");
   const [phoneNumber, setPhoneNumber] = useState("");
 
@@ -21,6 +24,7 @@ function RequestPage() {
   const [priority, setPriority] = useState("");
 
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
 
   const [location, setLocation] = useState("");
   const [latitude, setLatitude] = useState("");
@@ -113,23 +117,41 @@ if(phoneNumber.length!==10){
 };
 
     try {
+      setError("");
       await apiRequest("/request-mechanic", {
         method: "POST",
         body: JSON.stringify(requestData)
       });
 
       navigate("/success");
-    } catch (error) {
-      alert(error.message || "Unable to submit request.");
+    } catch (err) {
+      const message = err.message || "Unable to submit request.";
+      setError(message);
+
+      if (err.status === 401) {
+        await logout();
+        navigate("/login", {
+          replace: true,
+          state: { authError: message }
+        });
+      }
     } finally {
       setLoading(false);
     }
   };
 
   return (
+  <>
+  <Navbar />
   <div className="request-container">
 
     <h1>Request Roadside Assistance</h1>
+
+    {error && (
+      <p style={{ color: "red", marginBottom: "12px" }}>
+        {error}
+      </p>
+    )}
 
     <input
       type="text"
@@ -293,6 +315,7 @@ loading
 </button>
 
   </div>
+  </>
 );
 }
 

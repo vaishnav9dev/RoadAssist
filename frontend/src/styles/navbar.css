@@ -1,69 +1,122 @@
-nav {
+nav.navbar {
   background: white;
-  padding: 18px 60px;
-
+  padding: 16px 48px;
   display: flex;
   justify-content: space-between;
   align-items: center;
-
-  box-shadow: 0px 4px 15px rgba(0,0,0,0.08);
-
+  gap: 20px;
+  flex-wrap: wrap;
+  box-shadow: 0px 4px 15px rgba(0, 0, 0, 0.08);
   position: sticky;
   top: 0;
   z-index: 1000;
 }
 
-nav h2 {
+.navbar-brand {
   color: #1e3a8a;
-  font-size: 30px;
-  font-weight: bold;
+  font-size: 28px;
+  font-weight: 800;
+  text-decoration: none;
+  letter-spacing: -0.02em;
 }
 
-nav div {
+.navbar-brand:hover {
+  color: #152c6b;
+}
+
+.navbar-links {
   display: flex;
   align-items: center;
-  gap: 25px;
+  gap: 20px;
+  flex-wrap: wrap;
 }
 
-nav a {
+.navbar-links a {
   text-decoration: none;
-
-  color: #333;
-
-  font-size: 16px;
+  color: #334155;
+  font-size: 15px;
   font-weight: 600;
-
-  transition: 0.3s;
+  transition: color 0.2s ease, background-color 0.2s ease, transform 0.2s ease;
 }
 
-nav a:hover {
+.navbar-links a:hover {
   color: #1e3a8a;
 }
 
-nav a:last-child {
+.nav-primary-link {
   background: #1e3a8a;
-  color: white;
-
-  padding: 10px 20px;
-
+  color: white !important;
+  padding: 10px 18px;
   border-radius: 8px;
 }
 
-nav a:last-child:hover {
+.nav-primary-link:hover {
   background: #152c6b;
 }
 
 .mechanic-btn {
   background: #22c55e;
   color: white !important;
-
   padding: 10px 18px;
-
   border-radius: 8px;
-
-  transition: 0.3s;
 }
 
 .mechanic-btn:hover {
   background: #16a34a;
+}
+
+.nav-logout-btn {
+  background: #f1f5f9;
+  color: #1e293b;
+  border: 1px solid #cbd5e1;
+  padding: 9px 16px;
+  border-radius: 8px;
+  font-size: 14px;
+  font-weight: 600;
+  transition: background-color 0.2s ease, color 0.2s ease, border-color 0.2s ease;
+}
+
+.nav-logout-btn:hover {
+  background: #fee2e2;
+  color: #b91c1c;
+  border-color: #fca5a5;
+}
+
+@media (max-width: 900px) {
+  nav.navbar {
+    padding: 14px 24px;
+  }
+
+  .navbar-brand {
+    font-size: 24px;
+  }
+
+  .navbar-links {
+    gap: 12px;
+  }
+}
+
+@media (max-width: 640px) {
+  nav.navbar {
+    flex-direction: column;
+    align-items: flex-start;
+    padding: 14px 16px;
+    gap: 12px;
+  }
+
+  .navbar-links {
+    width: 100%;
+    gap: 8px 12px;
+  }
+
+  .navbar-links a,
+  .nav-logout-btn {
+    font-size: 14px;
+  }
+
+  .nav-primary-link,
+  .mechanic-btn,
+  .nav-logout-btn {
+    padding: 8px 14px;
+  }
 }

@@ -3,10 +3,26 @@ const {
     findApprovedMechanicById,
     findApprovedMechanicByUserId
 } = require("./mechanicController");
+const { findUserById } = require("../data/users");
 
 // Temporary in-memory request storage
 let requests = [];
 let requestCounter = 1;
+
+const ACTIVE_JOB_STATUSES = new Set(["Assigned", "Accepted", "Repairing"]);
+
+const parsePositiveInt = (value) => {
+    const num = Number(value);
+    return Number.isInteger(num) && num > 0 ? num : null;
+};
+
+const hasActiveJobForMechanic = (mechanicId) => {
+    return requests.some(
+        (item) =>
+            item.assignedMechanicId === mechanicId &&
+            ACTIVE_JOB_STATUSES.has(item.status)
+    );
+};
 
 
 // CUSTOMER: Create a request
@@ -116,13 +132,21 @@ const getRequests = (req, res) => {
         const mechanic = findApprovedMechanicByUserId(req.user.id);
 
         if (!mechanic) {
-            return res.json([]);
+            return res.status(403).json({
+                success: false,
+                message: "Approved mechanic account required."
+            });
         }
 
         result = requests.filter(
             request =>
                 request.assignedMechanicId === mechanic.id
         );
+    } else {
+        return res.status(403).json({
+            success: false,
+            message: "Access denied. Insufficient permissions."
+        });
     }
 
     return res.json(result);
@@ -131,8 +155,22 @@ const getRequests = (req, res) => {
 
 // ADMIN: Assign an approved mechanic
 const assignMechanic = (req, res) => {
-    const requestId = Number(req.params.id);
-    const mechanicId = Number(req.body.mechanicId);
+    const requestId = parsePositiveInt(req.params.id);
+    const mechanicId = parsePositiveInt(req.body?.mechanicId);
+
+    if (!requestId) {
+        return res.status(400).json({
+            success: false,
+            message: "Invalid request ID."
+        });
+    }
+
+    if (!mechanicId) {
+        return res.status(400).json({
+            success: false,
+            message: "Please select a valid mechanic."
+        });
+    }
 
     const request = requests.find(
         item => item.id === requestId
@@ -145,10 +183,10 @@ const assignMechanic = (req, res) => {
         });
     }
 
-    if (request.status !== "Pending") {
+    if (request.status !== "Pending" || request.assignedMechanicId !== null) {
         return res.status(409).json({
             success: false,
-            message: "Only pending requests can be assigned."
+            message: `Only pending unassigned requests can be assigned (current status: ${request.status}).`
         });
     }
 
@@ -161,21 +199,33 @@ const assignMechanic = (req, res) => {
         });
     }
 
-    if (mechanic.available === false) {
+    const mechanicUser = findUserById(mechanic.userId);
+    if (!mechanicUser || mechanicUser.role !== "mechanic") {
         return res.status(409).json({
             success: false,
-            message: "Mechanic is currently unavailable."
+            message: "Selected mechanic account is not active."
+        });
+    }
+
+    if (mechanic.available === false || hasActiveJobForMechanic(mechanic.id)) {
+        return res.status(409).json({
+            success: false,
+            message: "Selected mechanic is currently unavailable."
         });
     }
 
     request.status = "Assigned";
     request.assignedMechanicId = mechanic.id;
     request.assignedMechanicName = mechanic.fullName;
+    request.assignedMechanicWorkshop = mechanic.workshopName || "";
+    request.assignedMechanicSpecialization = mechanic.specialization || "";
+    request.assignedMechanicPhone = mechanic.phoneNumber || "";
     request.assignedAt = new Date();
+    mechanic.available = false;
 
     return res.json({
         success: true,
-        message: "Mechanic assigned successfully.",
+        message: `Assigned ${mechanic.fullName} to Request #${request.id}.`,
         request
     });
 };
@@ -183,7 +233,14 @@ const assignMechanic = (req, res) => {
 
 // MECHANIC: Accept assigned job
 const acceptRequest = (req, res) => {
-    const id = Number(req.params.id);
+    const id = parsePositiveInt(req.params.id);
+
+    if (!id) {
+        return res.status(400).json({
+            success: false,
+            message: "Invalid request ID."
+        });
+    }
 
     const mechanic = findApprovedMechanicByUserId(req.user.id);
 
@@ -232,8 +289,22 @@ const acceptRequest = (req, res) => {
 
 // MECHANIC: Update job progress
 const updateStatus = (req, res) => {
-    const id = Number(req.params.id);
-    const { status } = req.body;
+    const id = parsePositiveInt(req.params.id);
+    const status = req.body?.status;
+
+    if (!id) {
+        return res.status(400).json({
+            success: false,
+            message: "Invalid request ID."
+        });
+    }
+
+    if (typeof status !== "string") {
+        return res.status(400).json({
+            success: false,
+            message: "A valid status value is required."
+        });
+    }
 
     const mechanic = findApprovedMechanicByUserId(req.user.id);
 
@@ -299,7 +370,14 @@ const updateStatus = (req, res) => {
 
 // ADMIN: Delete a request
 const deleteRequest = (req, res) => {
-    const id = Number(req.params.id);
+    const id = parsePositiveInt(req.params.id);
+
+    if (!id) {
+        return res.status(400).json({
+            success: false,
+            message: "Invalid request ID."
+        });
+    }
 
     const index = requests.findIndex(
         request => request.id === id
@@ -312,11 +390,23 @@ const deleteRequest = (req, res) => {
         });
     }
 
-    requests.splice(index, 1);
+    const [removed] = requests.splice(index, 1);
+
+    // Release mechanic availability if their active job was removed
+    if (
+        removed.assignedMechanicId &&
+        ACTIVE_JOB_STATUSES.has(removed.status) &&
+        !hasActiveJobForMechanic(removed.assignedMechanicId)
+    ) {
+        const mechanic = findApprovedMechanicById(removed.assignedMechanicId);
+        if (mechanic) {
+            mechanic.available = true;
+        }
+    }
 
     return res.json({
         success: true,
-        message: "Request deleted successfully."
+        message: `Request #${removed.id} deleted successfully.`
     });
 };
 

@@ -1,5 +1,7 @@
 // Temporary in-memory storage.
-// We will replace this with PostgreSQL later.
+// We will replace this with a persistent database later.
+
+const { findUserById } = require("../data/users");
 
 let mechanicApplications = [];
 
@@ -19,6 +21,13 @@ const applyMechanic = (req, res) => {
             return res.status(401).json({
                 success: false,
                 message: "Authentication required."
+            });
+        }
+
+        if (req.user.role !== "customer") {
+            return res.status(403).json({
+                success: false,
+                message: "Only customer accounts can apply to become a mechanic."
             });
         }
 
@@ -60,7 +69,7 @@ const applyMechanic = (req, res) => {
         if (existingApplication) {
             return res.status(409).json({
                 success: false,
-                message: "You have already submitted an application."
+                message: `You have already submitted an application (current status: ${existingApplication.status}).`
             });
         }
 
@@ -78,7 +87,8 @@ const applyMechanic = (req, res) => {
         }
 
         // 6. Validate phone
-        if (!/^\d{10}$/.test(String(phoneNumber))) {
+        const normalizedPhone = String(phoneNumber).trim();
+        if (!/^\d{10}$/.test(normalizedPhone)) {
             return res.status(400).json({
                 success: false,
                 message: "Phone number must contain 10 digits."
@@ -101,7 +111,7 @@ const applyMechanic = (req, res) => {
             userId,
 
             fullName: String(fullName).trim(),
-            phoneNumber: String(phoneNumber),
+            phoneNumber: normalizedPhone,
             email: normalizedEmail,
             workshopName: String(workshopName).trim(),
             experience: experienceValue,
@@ -148,9 +158,13 @@ const getMechanicApplications = (req, res) => {
 
 // Get approved mechanics
 const getApprovedMechanics = (req, res) => {
+    const activeApproved = approvedMechanics.filter((mechanic) => {
+        if (mechanic.status !== "Approved") return false;
+        const user = findUserById(mechanic.userId);
+        return Boolean(user && user.role === "mechanic");
+    });
 
-    res.json(approvedMechanics);
-
+    res.json(activeApproved);
 };
 
 
@@ -193,8 +207,28 @@ const approveMechanic = (req, res) => {
     }
 
 
-    mechanic.status = "Approved";
+    const user = findUserById(mechanic.userId);
 
+    if (!user) {
+        return res.status(404).json({
+            success: false,
+            message: "Associated user account not found."
+        });
+    }
+
+    if (user.role === "admin") {
+        return res.status(409).json({
+            success: false,
+            message: "Cannot change an admin account role to mechanic."
+        });
+    }
+
+    mechanic.status = "Approved";
+    mechanic.reviewedAt = new Date();
+    mechanic.reviewedBy = req.user.id;
+
+    // Promote the linked user account to mechanic
+    user.role = "mechanic";
 
     // Prevent duplicate entries
     const alreadyApproved =
@@ -202,22 +236,14 @@ const approveMechanic = (req, res) => {
             m => m.id === mechanic.id
         );
 
-
     if (!alreadyApproved) {
-
         approvedMechanics.push(mechanic);
-
     }
 
-
     res.json({
-
         success: true,
-
-        message: "Mechanic Approved Successfully",
-
+        message: "Mechanic approved successfully. Account role updated to mechanic.",
         mechanic
-
     });
 
 };
@@ -263,6 +289,8 @@ const rejectMechanic = (req, res) => {
 
 
     mechanic.status = "Rejected";
+    mechanic.reviewedAt = new Date();
+    mechanic.reviewedBy = req.user.id;
 
     const approvedIndex = approvedMechanics.findIndex(
         m => m.id === mechanic.id
@@ -272,14 +300,16 @@ const rejectMechanic = (req, res) => {
         approvedMechanics.splice(approvedIndex, 1);
     }
 
+    // Ensure rejected mechanic does not retain mechanic role
+    const user = findUserById(mechanic.userId);
+    if (user && user.role === "mechanic") {
+        user.role = "customer";
+    }
+
     res.json({
-
         success: true,
-
-        message: "Rejected Successfully",
-
+        message: "Mechanic application rejected.",
         mechanic
-
     });
 
 };
@@ -287,15 +317,26 @@ const rejectMechanic = (req, res) => {
 // Find an approved mechanic using mechanic ID
 const findApprovedMechanicById = (id) => {
     return approvedMechanics.find(
-        mechanic => mechanic.id === Number(id)
+        mechanic =>
+            mechanic.id === Number(id) &&
+            mechanic.status === "Approved"
     );
 };
 
 // Find the approved mechanic account belonging to a user
 const findApprovedMechanicByUserId = (userId) => {
     return approvedMechanics.find(
-        mechanic => mechanic.userId === Number(userId)
+        mechanic =>
+            mechanic.userId === Number(userId) &&
+            mechanic.status === "Approved"
     );
+};
+
+// Find the mechanic application belonging to a user (any status)
+const findMechanicApplicationByUserId = (userId) => {
+    return mechanicApplications.find(
+        mechanic => mechanic.userId === Number(userId)
+    ) || null;
 };
 
 
@@ -306,5 +347,6 @@ module.exports = {
     approveMechanic,
     rejectMechanic,
     findApprovedMechanicById,
-    findApprovedMechanicByUserId
+    findApprovedMechanicByUserId,
+    findMechanicApplicationByUserId
 };
