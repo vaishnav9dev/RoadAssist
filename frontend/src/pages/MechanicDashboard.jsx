@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { apiRequest } from "../services/api";
 import "../styles/mechanic.css";
 
 function MechanicDashboard() {
@@ -10,13 +11,9 @@ const loadRequests = async () => {
 
     try{
 
-        const response = await fetch(
-            "http://localhost:5000/requests"
-        );
+        const data = await apiRequest("/requests");
 
-        const data = await response.json();
-
-        setRequests(data);
+        setRequests(Array.isArray(data) ? data : []);
 
         setLoading(false);
 
@@ -42,18 +39,14 @@ const mechanic = {
 
 const acceptJob = async(id)=>{
 
-await fetch(
-  `http://localhost:5000/accept-request/${id}`,
+try {
+
+await apiRequest(
+  `/accept-request/${id}`,
 
 {
 
 method:"PUT",
-
-headers:{
-
-"Content-Type":"application/json"
-
-},
 
 body:JSON.stringify({
 
@@ -69,25 +62,25 @@ mechanicName:mechanic.name
 
 loadRequests();
 
+} catch (error) {
+
+console.log(error);
+
+}
+
 }
 
 const updateStatus = async (id, status) => {
 
     try {
 
-        await fetch(
+        await apiRequest(
 
-            `http://localhost:5000/update-status/${id}`,
+            `/update-status/${id}`,
 
             {
 
                 method: "PUT",
-
-                headers: {
-
-                    "Content-Type": "application/json"
-
-                },
 
                 body: JSON.stringify({
 

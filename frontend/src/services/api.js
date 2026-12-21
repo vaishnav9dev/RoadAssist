@@ -1,6 +1,5 @@
 
-const API_BASE_URL =
-    import.meta.env.VITE_API_URL || "http://localhost:5000";
+const API_BASE_URL = import.meta.env.VITE_API_URL || "";
 
 export const getToken = () => {
     return localStorage.getItem("roadassist_token");
@@ -33,14 +32,10 @@ export const apiRequest = async (endpoint, options = {}) => {
     }
 
     const response = await fetch(`${API_BASE_URL}${endpoint}`, {
-    ...options,
-    cache: "no-store",
-    headers: {
-        ...options.headers,
-        Authorization: `Bearer ${getToken()}`,
-        ...(options.body ? { "Content-Type": "application/json" } : {})
-    }
-});
+        ...options,
+        cache: "no-store",
+        headers
+    });
 
     const data = await response.json().catch(() => ({}));
 

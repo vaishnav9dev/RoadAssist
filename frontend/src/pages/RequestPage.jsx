@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { apiRequest } from "../services/api";
 import "../styles/request.css";
 
 function RequestPage() {
@@ -111,22 +112,18 @@ if(phoneNumber.length!==10){
     longitude
 };
 
-    const response = await fetch(
-      "http://localhost:5000/request-mechanic",
-      {
+    try {
+      await apiRequest("/request-mechanic", {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json"
-        },
         body: JSON.stringify(requestData)
-      }
-    );
+      });
 
-    const data = await response.json();
-
-    setLoading(false);
-
-    navigate("/success");
+      navigate("/success");
+    } catch (error) {
+      alert(error.message || "Unable to submit request.");
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (

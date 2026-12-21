@@ -1,4 +1,16 @@
 {
+  "name": "roadassist",
+  "private": true,
+  "workspaces": [
+    "frontend",
+    "backend"
+  ],
+  "scripts": {
+    "dev": "npm run build --workspace=frontend && node backend/server.js",
+    "build": "npm run build --workspace=frontend",
+    "start": "node backend/server.js",
+    "lint": "npm run lint --workspace=frontend"
+  },
   "dependencies": {
     "bcryptjs": "^3.0.3",
     "jsonwebtoken": "^9.0.3",

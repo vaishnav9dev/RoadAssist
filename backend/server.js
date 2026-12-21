@@ -4,6 +4,8 @@ const express = require("express");
 const cors = require("cors");
 const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
+const path = require("path");
+const crypto = require("crypto");
 
 const requestRoutes = require("./routes/requestRoutes");
 const mechanicRoutes = require("./routes/mechanicRoutes");
@@ -18,7 +20,8 @@ app.use((req, res, next) => {
 });
 
 if (!process.env.JWT_SECRET) {
-    throw new Error("JWT_SECRET is missing from environment variables.");
+    process.env.JWT_SECRET = crypto.randomBytes(32).toString("hex");
+    console.warn("JWT_SECRET not set — using ephemeral session secret.");
 }
 
 app.use(cors());
@@ -178,12 +181,24 @@ app.use(requestRoutes);
 app.use("/", mechanicRoutes);
 
 // Health check
-app.get("/", (req, res) => {
+app.get("/health", (req, res) => {
     res.send("RoadAssist Backend Running");
 });
 
-const PORT = process.env.PORT || 5000;
+// Serve built frontend static assets
+const frontendDist = path.join(__dirname, "../frontend/dist");
+app.use(express.static(frontendDist));
 
-app.listen(PORT, () => {
-    console.log(`RoadAssist Backend running on port ${PORT}`);
+// SPA fallback for client-side routes
+app.use((req, res, next) => {
+    if (req.method === "GET" && req.accepts("html")) {
+        return res.sendFile(path.join(frontendDist, "index.html"));
+    }
+    next();
+});
+
+const PORT = Number(process.env.PORT) || 3000;
+
+app.listen(PORT, "0.0.0.0", () => {
+    console.log(`RoadAssist running on http://0.0.0.0:${PORT}`);
 });
