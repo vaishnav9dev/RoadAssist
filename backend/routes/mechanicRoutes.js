@@ -35,6 +35,7 @@ router.get(
 router.get(
     "/approved-mechanics",
     authenticateToken,
+    authorizeRoles("admin"),
     getApprovedMechanics
 );
 

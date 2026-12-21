@@ -1,66 +1,119 @@
+
 import { useState } from "react";
+import { useNavigate, Link } from "react-router-dom";
+import { apiRequest } from "../services/api";
 import "../styles/login.css";
 
 function LoginPage() {
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
+    const navigate = useNavigate();
 
-  const handleLogin = () => {
-    console.log(email, password);
-  };
+    const [email, setEmail] = useState("");
+    const [password, setPassword] = useState("");
+    const [loading, setLoading] = useState(false);
+    const [error, setError] = useState("");
 
-  return (
-    <div className="login-page">
+    const handleLogin = async () => {
+        setError("");
 
-      <div className="login-card">
+        if (!email || !password) {
+            setError("Please enter email and password.");
+            return;
+        }
 
-        <h1>RoadAssist</h1>
+        try {
+            setLoading(true);
 
-        <h2>Welcome Back</h2>
+            const data = await apiRequest("/login", {
+                method: "POST",
+                body: JSON.stringify({
+                    email,
+                    password
+                })
+            });
 
-        <p>
-          Login to access your account
-        </p>
+            // Store authentication information
+            localStorage.setItem(
+                "roadassist_token",
+                data.token
+            );
 
-        <input
-          type="email"
-          placeholder="Email Address"
-          value={email}
-          onChange={(e) =>
-            setEmail(e.target.value)
-          }
-        />
+            localStorage.setItem(
+                "roadassist_role",
+                data.role
+            );
 
-        <input
-          type="password"
-          placeholder="Password"
-          value={password}
-          onChange={(e) =>
-            setPassword(e.target.value)
-          }
-        />
+            localStorage.setItem(
+                "roadassist_name",
+                data.name
+            );
 
-        <p className="forgot-password">
-            <a href="/forgot-password">
-            Forgot Password?
-          </a>
-        </p>
+            // Redirect according to role
+            if (data.role === "admin") {
+                navigate("/admin");
+            } else if (data.role === "mechanic") {
+                navigate("/mechanic");
+            } else {
+                navigate("/customer");
+            }
 
-        <button onClick={handleLogin}>
-          Login
-        </button>
+        } catch (error) {
+            setError(error.message);
 
-        <p className="register-link">
-          Don't have an account?
-          <a href="/register">
-            Register
-          </a>
-        </p>
+        } finally {
+            setLoading(false);
+        }
+    };
 
-      </div>
+    return (
+        <div className="login-page">
+            <div className="login-card">
 
-    </div>
-  );
+                <h1>RoadAssist</h1>
+                <h2>Welcome Back</h2>
+
+                <p>Login to access your account</p>
+
+                <input
+                    type="email"
+                    placeholder="Email Address"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                />
+
+                <input
+                    type="password"
+                    placeholder="Password"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                />
+
+                {error && (
+                    <p style={{ color: "red" }}>
+                        {error}
+                    </p>
+                )}
+
+                <p className="forgot-password">
+                    <Link to="/forgot-password">
+                        Forgot Password?
+                    </Link>
+                </p>
+
+                <button
+                    onClick={handleLogin}
+                    disabled={loading}
+                >
+                    {loading ? "Logging in..." : "Login"}
+                </button>
+
+                <p className="register-link">
+                    Don't have an account?
+                    <Link to="/register"> Register</Link>
+                </p>
+
+            </div>
+        </div>
+    );
 }
 
 export default LoginPage;

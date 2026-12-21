@@ -1,175 +1,156 @@
+
 import { useState } from "react";
+import { apiRequest } from "../services/api";
 
 function MechanicApplicationPage() {
-
   const [fullName, setFullName] = useState("");
   const [phoneNumber, setPhoneNumber] = useState("");
   const [email, setEmail] = useState("");
+  const [workshopName, setWorkshopName] = useState("");
+  const [experience, setExperience] = useState("");
+  const [specialization, setSpecialization] = useState("");
+  const [address, setAddress] = useState("");
+  const [loading, setLoading] = useState(false);
 
-  const [workshopName, setWorkshopName] =
-    useState("");
+  const handleSubmit = async (e) => {
+    e.preventDefault();
 
-  const [experience, setExperience] =
-    useState("");
+    if (
+      !fullName.trim() ||
+      !phoneNumber.trim() ||
+      !email.trim() ||
+      !workshopName.trim() ||
+      experience === "" ||
+      !specialization ||
+      !address.trim()
+    ) {
+      alert("Please fill in all fields.");
+      return;
+    }
 
-  const [specialization, setSpecialization] =
-    useState("");
-
-  const [address, setAddress] =
-    useState("");
-
-  const handleSubmit = async () => {
+    if (!/^\d{10}$/.test(phoneNumber.trim())) {
+      alert("Please enter a valid 10-digit phone number.");
+      return;
+    }
 
     const mechanicData = {
-
-      fullName,
-      phoneNumber,
-      email,
-
-      workshopName,
-
-      experience,
-
+      fullName: fullName.trim(),
+      phoneNumber: phoneNumber.trim(),
+      email: email.trim(),
+      workshopName: workshopName.trim(),
+      experience: Number(experience),
       specialization,
-
-      address
+      address: address.trim()
     };
 
-    await fetch(
-      "http://localhost:5000/apply-mechanic",
-      {
+    try {
+      setLoading(true);
+
+      const response = await apiRequest("/apply-mechanic", {
         method: "POST",
+        body: JSON.stringify(mechanicData)
+      });
 
-        headers: {
-          "Content-Type":
-            "application/json"
-        },
+      console.log("Application response:", response);
 
-        body: JSON.stringify(
-          mechanicData
-        )
-      }
-    );
+      alert(
+        response.message ||
+        "Mechanic application submitted successfully!"
+      );
 
-    alert(
-      "Application Submitted Successfully"
-    );
+      setFullName("");
+      setPhoneNumber("");
+      setEmail("");
+      setWorkshopName("");
+      setExperience("");
+      setSpecialization("");
+      setAddress("");
+
+    } catch (error) {
+      console.error("Application submission failed:", error);
+
+      alert(
+        error.message ||
+        "Unable to submit application. Please try again."
+      );
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
-
     <div className="mechanic-application">
+      <h1>Become A RoadAssist Partner</h1>
 
-      <h1>
-        Become A RoadAssist Partner
-      </h1>
+      <form onSubmit={handleSubmit}>
+        <input
+          type="text"
+          placeholder="Full Name"
+          value={fullName}
+          onChange={(e) => setFullName(e.target.value)}
+          required
+        />
 
-      <input
-        type="text"
-        placeholder="Full Name"
-        value={fullName}
-        onChange={(e) =>
-          setFullName(
-            e.target.value
-          )
-        }
-      />
+        <input
+          type="tel"
+          placeholder="Phone Number"
+          value={phoneNumber}
+          onChange={(e) => setPhoneNumber(e.target.value)}
+          maxLength={10}
+          required
+        />
 
-      <input
-        type="text"
-        placeholder="Phone Number"
-        value={phoneNumber}
-        onChange={(e) =>
-          setPhoneNumber(
-            e.target.value
-          )
-        }
-      />
+        <input
+          type="email"
+          placeholder="Email"
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
+          required
+        />
 
-      <input
-        type="email"
-        placeholder="Email"
-        value={email}
-        onChange={(e) =>
-          setEmail(
-            e.target.value
-          )
-        }
-      />
+        <input
+          type="text"
+          placeholder="Workshop Name"
+          value={workshopName}
+          onChange={(e) => setWorkshopName(e.target.value)}
+          required
+        />
 
-      <input
-        type="text"
-        placeholder="Workshop Name"
-        value={workshopName}
-        onChange={(e) =>
-          setWorkshopName(
-            e.target.value
-          )
-        }
-      />
+        <input
+          type="number"
+          placeholder="Experience (Years)"
+          value={experience}
+          onChange={(e) => setExperience(e.target.value)}
+          min="0"
+          step="1"
+          required
+        />
 
-      <input
-        type="number"
-        placeholder="Experience (Years)"
-        value={experience}
-        onChange={(e) =>
-          setExperience(
-            e.target.value
-          )
-        }
-      />
+        <select
+          value={specialization}
+          onChange={(e) => setSpecialization(e.target.value)}
+          required
+        >
+          <option value="">Select Specialization</option>
+          <option value="Bike Repair">Bike Repair</option>
+          <option value="Car Repair">Car Repair</option>
+          <option value="EV Service">EV Service</option>
+          <option value="Fuel Delivery">Fuel Delivery</option>
+          <option value="Tow Service">Tow Service</option>
+        </select>
 
-      <select
-        value={specialization}
-        onChange={(e) =>
-          setSpecialization(
-            e.target.value
-          )
-        }
-      >
-        <option value="">
-          Select Specialization
-        </option>
+        <textarea
+          placeholder="Workshop Address"
+          value={address}
+          onChange={(e) => setAddress(e.target.value)}
+          required
+        />
 
-        <option>
-          Bike Repair
-        </option>
-
-        <option>
-          Car Repair
-        </option>
-
-        <option>
-          EV Service
-        </option>
-
-        <option>
-          Fuel Delivery
-        </option>
-
-        <option>
-          Tow Service
-        </option>
-      </select>
-
-      <textarea
-        placeholder="Workshop Address"
-        value={address}
-        onChange={(e) =>
-          setAddress(
-            e.target.value
-          )
-        }
-      />
-
-      <button
-        onClick={handleSubmit}
-      >
-        Submit Application
-      </button>
-
+        <button type="submit" disabled={loading}>
+          {loading ? "Submitting..." : "Submit Application"}
+        </button>
+      </form>
     </div>
-
   );
 }
 

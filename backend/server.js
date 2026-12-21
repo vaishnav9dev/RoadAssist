@@ -1,179 +1,189 @@
-const authenticateToken =require("./middleware/authMiddleware");
+require("dotenv").config();
+
 const express = require("express");
 const cors = require("cors");
-const requestRoutes = require("./routes/requestRoutes");
-const mechanicRoutes = require("./routes/mechanicRoutes");
 const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
 
+const requestRoutes = require("./routes/requestRoutes");
+const mechanicRoutes = require("./routes/mechanicRoutes");
 
 const app = express();
-const SECRET_KEY = "roadassist_secret_key";
+
+app.disable("etag");
+
+app.use((req, res, next) => {
+    res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, private");
+    next();
+});
+
+if (!process.env.JWT_SECRET) {
+    throw new Error("JWT_SECRET is missing from environment variables.");
+}
 
 app.use(cors());
 app.use(express.json());
-app.use(requestRoutes);
-app.use(mechanicRoutes);
 
-let users=[];
+const users = [];
 
+let nextUserId = 1;
+
+// Temporary development admin account
 users.push({
-    id:1,
-    name:"Admin",
-    email:"admin@roadassist.com",
-    password:bcrypt.hashSync("admin123",10),
-    phone:"9999999999",
-    role:"admin"
+    id: nextUserId++,
+    name: "Admin",
+    email: "admin@roadassist.com",
+    password: bcrypt.hashSync("admin123", 10),
+    phone: "9999999999",
+    role: "admin"
 });
 
-app.post("/register", async (req,res)=>{
+// Customer registration
+app.post("/register", async (req, res) => {
+    try {
+        const { name, email, phone, password } = req.body;
 
-    const {
-        name,
-        email,
-        phone,
-        password
-    } = req.body;
-
-    const existingUser = users.find(
-        user=>user.email===email
-    );
-
-    if(existingUser){
-
-        return res.status(400).json({
-            success:false,
-            message:"Email already registered"
-        });
-
-    }
-
-    const hashedPassword =
-    await bcrypt.hash(password,10);
-
-    const user={
-
-        id:users.length+1,
-
-        name,
-
-        email,
-
-        phone,
-
-        password:hashedPassword,
-
-        role:"customer"
-
-    };
-
-    users.push(user);
-
-    res.json({
-
-        success:true,
-
-        message:"Registration Successful"
-
-    });
-
-});
-
-app.post("/login", async (req,res)=>{
-
-    const {email,password}=req.body;
-
-    const user=users.find(
-
-        u=>u.email===email
-
-    );
-
-    if(!user){
-
-        return res.status(404).json({
-
-            success:false,
-
-            message:"User not found"
-
-        });
-
-    }
-
-    const validPassword=
-    await bcrypt.compare(
-
-        password,
-
-        user.password
-
-    );
-
-    if(!validPassword){
-
-        return res.status(401).json({
-
-            success:false,
-
-            message:"Incorrect Password"
-
-        });
-
-    }
-
-    const token=jwt.sign(
-
-        {
-
-            id:user.id,
-
-            role:user.role
-
-        },
-
-        SECRET_KEY,
-
-        {
-
-            expiresIn:"7d"
-
+        if (!name || !email || !phone || !password) {
+            return res.status(400).json({
+                success: false,
+                message: "All fields are required."
+            });
         }
 
-    );
+        const normalizedEmail = email.trim().toLowerCase();
 
-    res.json({
+        const existingUser = users.find(
+            user => user.email === normalizedEmail
+        );
 
-        success:true,
+        if (existingUser) {
+            return res.status(409).json({
+                success: false,
+                message: "Email already registered."
+            });
+        }
 
-        token,
+        if (password.length < 8) {
+            return res.status(400).json({
+                success: false,
+                message: "Password must contain at least 8 characters."
+            });
+        }
 
-        role:user.role,
+        const hashedPassword = await bcrypt.hash(password, 10);
 
-        name:user.name
+        const user = {
+            id: nextUserId++,
+            name,
+            email: normalizedEmail,
+            phone,
+            password: hashedPassword,
+            role: "customer"
+        };
 
-    });
+        users.push(user);
 
+        res.status(201).json({
+            success: true,
+            message: "Registration successful."
+        });
+
+    } catch (error) {
+        console.error("Registration error:", error);
+
+        res.status(500).json({
+            success: false,
+            message: "Internal server error."
+        });
+    }
 });
 
-// Services API
+// Login
+app.post("/login", async (req, res) => {
+    try {
+        const { email, password } = req.body;
+
+        if (!email || !password) {
+            return res.status(400).json({
+                success: false,
+                message: "Email and password are required."
+            });
+        }
+
+        const normalizedEmail = email.trim().toLowerCase();
+
+        const user = users.find(
+            u => u.email === normalizedEmail
+        );
+
+        if (!user) {
+            return res.status(401).json({
+                success: false,
+                message: "Invalid email or password."
+            });
+        }
+
+        const validPassword = await bcrypt.compare(
+            password,
+            user.password
+        );
+
+        if (!validPassword) {
+            return res.status(401).json({
+                success: false,
+                message: "Invalid email or password."
+            });
+        }
+
+        const token = jwt.sign(
+            {
+                id: user.id,
+                role: user.role,
+                email: user.email
+            },
+            process.env.JWT_SECRET,
+            { expiresIn: "7d" }
+        );
+
+        res.json({
+            success: true,
+            token,
+            role: user.role,
+            name: user.name
+        });
+
+    } catch (error) {
+        console.error("Login error:", error);
+
+        res.status(500).json({
+            success: false,
+            message: "Internal server error."
+        });
+    }
+});
+
+// Available services
 app.get("/services", (req, res) => {
-  res.json([
-    "Puncture Repair",
-    "Fuel Delivery",
-    "Battery Support",
-    "EV Charging",
-    "Towing Service"
-  ]);
+    res.json([
+        "Puncture Repair",
+        "Fuel Delivery",
+        "Battery Support",
+        "EV Charging",
+        "Towing Service"
+    ]);
 });
 
+// Existing API routes
+app.use(requestRoutes);
+app.use("/", mechanicRoutes);
 
-// Home Route
+// Health check
 app.get("/", (req, res) => {
-  res.send("RoadAssist Backend Running");
+    res.send("RoadAssist Backend Running");
 });
 
-// Start Server
-app.listen(5000, () => {
-  console.log("RoadAssist Backend Running on Port 5000");
+const PORT = process.env.PORT || 5000;
+
+app.listen(PORT, () => {
+    console.log(`RoadAssist Backend running on port ${PORT}`);
 });

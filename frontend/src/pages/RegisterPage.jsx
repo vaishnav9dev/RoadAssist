@@ -1,83 +1,122 @@
+
 import { useState } from "react";
+import { useNavigate, Link } from "react-router-dom";
+import { apiRequest } from "../services/api";
 import "../styles/register.css";
 
 function RegisterPage() {
-  const [name, setName] = useState("");
-  const [email, setEmail] = useState("");
-  const [phone, setPhone] = useState("");
-  const [password, setPassword] = useState("");
+    const navigate = useNavigate();
 
-  const handleRegister = () => {
-    console.log({
-      name,
-      email,
-      phone,
-      password
-    });
-  };
+    const [name, setName] = useState("");
+    const [email, setEmail] = useState("");
+    const [phone, setPhone] = useState("");
+    const [password, setPassword] = useState("");
 
-  return (
-    <div className="register-page">
+    const [loading, setLoading] = useState(false);
+    const [error, setError] = useState("");
 
-      <div className="register-card">
+    const handleRegister = async () => {
+        setError("");
 
-        <h1>RoadAssist</h1>
+        if (!name || !email || !phone || !password) {
+            setError("Please fill in all fields.");
+            return;
+        }
 
-        <h2>Create Account</h2>
+        if (!/^\d{10}$/.test(phone)) {
+            setError("Enter a valid 10-digit phone number.");
+            return;
+        }
 
-        <p>
-          Join RoadAssist and get help anywhere.
-        </p>
+        if (password.length < 8) {
+            setError("Password must contain at least 8 characters.");
+            return;
+        }
 
-        <input
-          type="text"
-          placeholder="Full Name"
-          value={name}
-          onChange={(e) =>
-            setName(e.target.value)
-          }
-        />
+        try {
+            setLoading(true);
 
-        <input
-          type="email"
-          placeholder="Email Address"
-          value={email}
-          onChange={(e) =>
-            setEmail(e.target.value)
-          }
-        />
+            const data = await apiRequest("/register", {
+                method: "POST",
+                body: JSON.stringify({
+                    name,
+                    email,
+                    phone,
+                    password
+                })
+            });
 
-        <input
-          type="text"
-          placeholder="Phone Number"
-          value={phone}
-          onChange={(e) =>
-            setPhone(e.target.value)
-          }
-        />
+            alert(data.message || "Registration successful!");
 
-        <input
-          type="password"
-          placeholder="Password"
-          value={password}
-          onChange={(e) =>
-            setPassword(e.target.value)
-          }
-        />
+            navigate("/login");
 
-        <button onClick={handleRegister}>
-          Register
-        </button>
+        } catch (error) {
+            setError(error.message);
 
-        <p className="login-link">
-          Already have an account?
-          <a href="/login"> Login</a>
-        </p>
+        } finally {
+            setLoading(false);
+        }
+    };
 
-      </div>
+    return (
+        <div className="register-page">
+            <div className="register-card">
 
-    </div>
-  );
+                <h1>RoadAssist</h1>
+                <h2>Create Account</h2>
+
+                <p>Join RoadAssist and get help anywhere.</p>
+
+                <input
+                    type="text"
+                    placeholder="Full Name"
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                />
+
+                <input
+                    type="email"
+                    placeholder="Email Address"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                />
+
+                <input
+                    type="text"
+                    placeholder="Phone Number"
+                    value={phone}
+                    onChange={(e) => setPhone(e.target.value)}
+                />
+
+                <input
+                    type="password"
+                    placeholder="Password"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                />
+
+                {error && (
+                    <p style={{ color: "red" }}>
+                        {error}
+                    </p>
+                )}
+
+                <button
+                    onClick={handleRegister}
+                    disabled={loading}
+                >
+                    {loading ? "Registering..." : "Register"}
+                </button>
+
+                <p className="login-link">
+                    Already have an account?
+                    <Link to="/login"> Login</Link>
+                </p>
+
+            </div>
+        </div>
+    );
 }
 
 export default RegisterPage;
+

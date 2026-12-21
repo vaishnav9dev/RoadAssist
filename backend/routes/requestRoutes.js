@@ -1,8 +1,13 @@
+
 const express = require("express");
+
+const authenticateToken = require("../middleware/authMiddleware");
+const authorizeRoles = require("../middleware/roleMiddleware");
 
 const {
     createRequest,
     getRequests,
+    assignMechanic,
     acceptRequest,
     updateStatus,
     deleteRequest
@@ -11,39 +16,57 @@ const {
 const router = express.Router();
 
 
-// Create a new roadside assistance request
+// Customer creates request
 router.post(
     "/request-mechanic",
+    authenticateToken,
+    authorizeRoles("customer"),
     createRequest
 );
 
 
-// Get all requests
+// Admin, customer and mechanic see permitted requests
 router.get(
     "/requests",
+    authenticateToken,
+    authorizeRoles("admin", "customer", "mechanic"),
     getRequests
 );
 
 
-// Accept a request
+// Admin manually assigns approved mechanic
+router.put(
+    "/assign-request/:id",
+    authenticateToken,
+    authorizeRoles("admin"),
+    assignMechanic
+);
+
+
+// Assigned mechanic accepts job
 router.put(
     "/accept-request/:id",
+    authenticateToken,
+    authorizeRoles("mechanic"),
     acceptRequest
 );
 
 
-// Update request status
+// Assigned mechanic updates progress
 router.put(
     "/update-status/:id",
+    authenticateToken,
+    authorizeRoles("mechanic"),
     updateStatus
 );
 
 
-// Delete request
+// Only admin can delete
 router.delete(
     "/delete-request/:id",
+    authenticateToken,
+    authorizeRoles("admin"),
     deleteRequest
 );
-
 
 module.exports = router;

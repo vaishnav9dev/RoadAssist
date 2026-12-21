@@ -1,688 +1,331 @@
+
 import { useEffect, useState } from "react";
 import "../styles/admin.css";
+import { apiRequest } from "../services/api";
 
 function AdminDashboard() {
-
   const [loading, setLoading] = useState(true);
   const [requests, setRequests] = useState([]);
   const [mechanics, setMechanics] = useState([]);
   const [selectedMechanic, setSelectedMechanic] = useState({});
-  const [search,setSearch]=useState("");
+  const [search, setSearch] = useState("");
 
   const getStatusColor = (status) => {
     switch (status) {
-      case "Pending":
-        return "gold";
-
-      case "Accepted":
-        return "dodgerblue";
-
-      case "Assigned":
-        return "orange";
-
-      case "Completed":
-        return "green";
-
-      case "Approved":
-        return "green";
-
-      case "Repairing":
-    return "purple";  
-
-      case "Rejected":
-        return "red";
-
-      default:
-        return "gray";
+      case "Pending": return "gold";
+      case "Accepted": return "dodgerblue";
+      case "Assigned": return "orange";
+      case "Completed": return "green";
+      case "Approved": return "green";
+      case "Repairing": return "purple";
+      case "Rejected": return "red";
+      default: return "gray";
     }
   };
 
-  // ----------------------------
-  // Load Customer Requests
-  // ----------------------------
-
+  // Load customer requests
   const loadRequests = async () => {
-
-    setLoading(true);
-await new Promise(resolve => setTimeout(resolve, 1000));
-
     try {
-      const response = await fetch(
-        "http://localhost:5000/requests"
-      );
+      const data = await apiRequest("/requests");
 
-      const data = await response.json();
+      if (!Array.isArray(data)) {
+        throw new Error("Invalid requests response.");
+      }
 
       setRequests(data);
-
     } catch (error) {
-      console.error(error);
-
-      alert("Unable to load requests. ");
-    }
-
-    finally{
-      setLoading(false);
+      console.error("Loading requests failed:", error);
+      setRequests([]);
+      alert(error.message);
     }
   };
 
-  // ----------------------------
-  // Load Mechanic Applications
-  // ----------------------------
-
+  // Load mechanic applications
   const loadMechanics = async () => {
-
-    setLoading(true);
     try {
+      const data = await apiRequest("/mechanic-applications");
 
-      const response = await fetch(
-        "http://localhost:5000/mechanic-applications"
-      );
+      console.log("MECHANIC APPLICATIONS:", data);
 
-      const data = await response.json();
+      if (!Array.isArray(data)) {
+        throw new Error("Invalid mechanic applications response.");
+      }
 
       setMechanics(data);
-
     } catch (error) {
-      console.log(error);
+      console.error("Loading mechanics failed:", error);
+      setMechanics([]);
+      alert(error.message);
     }
   };
 
-  // ----------------------------
-  // Update Request Status
-  // ----------------------------
-
-const updateStatus = async (id, status) => {
-
-    try {
-
-        const response = await fetch(
-
-            `http://localhost:5000/update-status/${id}`,
-
-            {
-
-                method: "PUT",
-
-                headers: {
-
-                    "Content-Type":"application/json"
-
-                },
-
-                body: JSON.stringify({
-
-                    status
-
-                })
-
-            }
-
-        );
-
-        if(response.ok){
-
-            alert("Status Updated Successfully");
-
-            loadRequests();
-
-        }
-
-        else{
-
-            alert("Failed to Update Status");
-
-        }
-
-    }
-
-    catch(error){
-
-        console.log(error);
-
-        alert("Server Error");
-
-    }
-
-};
-
-  // ----------------------------
-  // Delete Request
-  // ----------------------------
-
-const deleteRequest = async (id) => {
-
-    const confirmDelete = window.confirm(
-        "Are you sure you want to delete this request?"
-    );
-
-    if (!confirmDelete) {
-        return;
+  // Delete customer request
+  const deleteRequest = async (id) => {
+    if (!window.confirm("Are you sure you want to delete this request?")) {
+      return;
     }
 
     try {
+      const data = await apiRequest(`/delete-request/${id}`, {
+        method: "DELETE"
+      });
 
-        await fetch(
-            `http://localhost:5000/delete-request/${id}`,
-            {
-                method: "DELETE"
-            }
-        );
-
-        alert("Request Deleted Successfully");
-
-        loadRequests();
-
+      alert(data.message || "Request deleted.");
+      await loadRequests();
+    } catch (error) {
+      alert(error.message);
     }
-    catch (error) {
+  };
 
-        console.log(error);
+  // Approve mechanic
+  const approveMechanic = async (id) => {
+    try {
+      const data = await apiRequest(`/approve-mechanic/${id}`, {
+        method: "PUT"
+      });
 
-        alert("Unable to delete request.");
-
+      alert(data.message || "Mechanic approved.");
+      await loadMechanics();
+    } catch (error) {
+      alert(error.message);
     }
+  };
 
-};
+  // Reject mechanic
+  const rejectMechanic = async (id) => {
+    try {
+      const data = await apiRequest(`/reject-mechanic/${id}`, {
+        method: "PUT"
+      });
 
-  // ----------------------------
-  // Approve Mechanic
-  // ----------------------------
-const approveMechanic = async (id) => {
-
-    try{
-
-        const response = await fetch(
-
-            `http://localhost:5000/approve-mechanic/${id}`,
-
-            {
-
-                method:"PUT"
-
-            }
-
-        );
-
-        if(response.ok){
-
-            alert("Mechanic Approved Successfully");
-
-            loadMechanics();
-
-        }
-
-        else{
-
-            alert("Approval Failed");
-
-        }
-
+      alert(data.message || "Mechanic rejected.");
+      await loadMechanics();
+    } catch (error) {
+      alert(error.message);
     }
+  };
 
-    catch(error){
-
-        console.log(error);
-
-        alert("Server Error");
-
-    }
-
-};
-
-  // ----------------------------
-  // Reject Mechanic
-  // ----------------------------
-const rejectMechanic = async (id) => {
-
-    try{
-
-        const response = await fetch(
-
-            `http://localhost:5000/reject-mechanic/${id}`,
-
-            {
-
-                method:"PUT"
-
-            }
-
-        );
-
-        if(response.ok){
-
-            alert("Mechanic Rejected Successfully");
-
-            loadMechanics();
-
-        }
-
-        else{
-
-            alert("Unable to Reject");
-
-        }
-
-    }
-
-    catch(error){
-
-        console.log(error);
-
-        alert("Server Error");
-
-    }
-
-};
-
-const assignMechanic = async (requestId) => {
-
+  // Assign mechanic to a customer request
+  const assignMechanic = async (requestId) => {
     const mechanicId = selectedMechanic[requestId];
 
     if (!mechanicId) {
-
-        alert("Please select a mechanic first.");
-
-        return;
-
+      alert("Please select a mechanic.");
+      return;
     }
-
-    const mechanic = mechanics.find(
-
-        m => m.id === Number(mechanicId)
-
-    );
 
     try {
+      const data = await apiRequest(`/assign-request/${requestId}`, {
+        method: "PUT",
+        body: JSON.stringify({
+          mechanicId: Number(mechanicId)
+        })
+      });
 
-        await fetch(
-
-            `http://localhost:5000/update-status/${requestId}`,
-
-            {
-
-                method: "PUT",
-
-                headers: {
-
-                    "Content-Type": "application/json"
-
-                },
-
-                body: JSON.stringify({
-
-                    status: "Assigned",
-
-                    assignedMechanicId: mechanic.id,
-
-                    assignedMechanicName: mechanic.fullName
-
-                })
-
-            }
-
-        );
-
-        loadRequests();
-
+      alert(data.message || "Mechanic assigned successfully.");
+      await loadRequests();
+    } catch (error) {
+      alert(error.message);
     }
+  };
 
-    catch (error) {
-
-        console.log(error);
-
-    }
-
-};
-
+  // Load dashboard data
   useEffect(() => {
+    const loadDashboard = async () => {
+      setLoading(true);
 
-    loadRequests();
+      await Promise.all([
+        loadRequests(),
+        loadMechanics()
+      ]);
 
-    loadMechanics();
+      setLoading(false);
+    };
 
+    loadDashboard();
   }, []);
 
   if (loading) {
     return (
-        <div className="admin-container">
-            <h1>Loading Dashboard...</h1>
-        </div>
+      <div className="admin-container">
+        <h1>Loading Dashboard...</h1>
+      </div>
     );
-}
+  }
+
+  const filteredRequests = requests.filter((request) =>
+    (request.customerName || "")
+      .toLowerCase()
+      .includes(search.toLowerCase())
+  );
 
   return (
-
     <div className="admin-container">
-
       <h1>Admin Dashboard</h1>
 
       <hr />
 
+      {/* Dashboard Summary */}
       <div className="dashboard-summary">
-
-    <div className="summary-card">
-
-        <h3>Total Requests</h3>
-
-        <h1>{requests.length}</h1>
-
-    </div>
-
-    <div className="summary-card">
-
-        <h3>Mechanic Applications</h3>
-
-        <h1>{mechanics.length}</h1>
-
-    </div>
-
-</div>
-
-      {requests
-
-.filter((request)=>
-
-request.customerName
-
-.toLowerCase()
-
-.includes(search.toLowerCase())
-
-)
-
-.map((request) => (
-
-        <div
-          className="admin-card"
-          key={request.id}
-        >
-
-          <h3>{request.customerName}</h3>
-
-          <p><strong>Phone:</strong> {request.phoneNumber}</p>
-
-          <p><strong>Vehicle:</strong> {request.vehicleType}</p>
-
-          <p><strong>Brand:</strong> {request.vehicleBrand}</p>
-
-          <p><strong>Model:</strong> {request.vehicleModel}</p>
-
-          <p><strong>Vehicle No:</strong> {request.vehicleNumber}</p>
-
-          <p><strong>Problem:</strong> {request.problemType}</p>
-
-          <p><strong>Description:</strong> {request.problemDescription}</p>
-
-          <p><strong>Requested At:</strong>{" "}{new Date(request.createdAt).toLocaleString()}</p>
-
-          <p><strong>Location:</strong> {request.location}</p>
-
-          <p>
-
-            <strong>Status : </strong>
-
-            <span
-              style={{
-                backgroundColor:
-                  getStatusColor(request.status),
-
-                color: "white",
-
-                padding: "5px 12px",
-
-                borderRadius: "20px",
-
-                marginLeft: "10px",
-
-                fontWeight: "bold"
-              }}
-            >
-              {request.status}
-            </span>
-
-          </p>
-
-          <select
-            value={request.status}
-            onChange={(e) =>
-              updateStatus(
-                request.id,
-                e.target.value
-              )
-
-              
-            }
-            
-          >
-            alert("Status Updated");
-
-            <option value="Pending">
-              Pending
-            </option>
-
-            <option value="Accepted">
-              Accepted
-            </option>
-
-            <option value="Assigned">
-              Assigned
-            </option>
-
-            <option value="Repairing">Repairing</option>
-
-            <option value="Completed">
-              Completed
-            </option>
-
-          </select>
-
-          <br />
-<br />
-
-<label>
-
-Assign Mechanic
-
-</label>
-
-<br />
-
-<select
-
-value={
-
-selectedMechanic[request.id] || ""
-
-}
-
-onChange={(e)=>
-
-setSelectedMechanic({
-
-...selectedMechanic,
-
-[request.id]:e.target.value
-
-})
-
-}
-
->
-
-<option value="">
-
-Select Mechanic
-
-</option>
-
-{
-
-mechanics
-
-.filter(
-
-mechanic=>
-
-mechanic.status==="Approved"
-
-)
-
-.map(mechanic=>(<option key={mechanic.id}value={mechanic.id}>
-{mechanic.fullName}
-</option>
-))
-}
-</select>
-<br />
-<br />
-
-<button
-    onClick={() =>
-        assignMechanic(request.id)
-    }
->
-    Assign Mechanic
-</button>
-
-          <br /><br />
-
-          <button
-            onClick={() =>
-              deleteRequest(request.id)
-            }
-          >
-            Delete Request
-          </button>
-
+        <div className="summary-card">
+          <h3>Total Requests</h3>
+          <h1>{requests.length}</h1>
         </div>
 
-      ))}
+        <div className="summary-card">
+          <h3>Mechanic Applications</h3>
+          <h1>{mechanics.length}</h1>
+        </div>
+      </div>
+
+      {/* Customer Requests */}
+      <h1>Customer Requests</h1>
+
+      <input
+        className="search-box"
+        type="text"
+        placeholder="Search Customer Name"
+        value={search}
+        onChange={(e) => setSearch(e.target.value)}
+      />
+
+      {filteredRequests.length === 0 ? (
+        <p>No customer requests found.</p>
+      ) : (
+        filteredRequests.map((request) => (
+          <div className="admin-card" key={request.id}>
+            <h3>{request.customerName}</h3>
+
+            <p><strong>Phone:</strong> {request.phoneNumber}</p>
+            <p><strong>Vehicle:</strong> {request.vehicleType}</p>
+            <p><strong>Brand:</strong> {request.vehicleBrand}</p>
+            <p><strong>Model:</strong> {request.vehicleModel}</p>
+            <p><strong>Vehicle No:</strong> {request.vehicleNumber}</p>
+            <p><strong>Problem:</strong> {request.problemType}</p>
+            <p><strong>Description:</strong> {request.problemDescription}</p>
+            <p>
+              <strong>Requested At:</strong>{" "}
+              {request.createdAt
+                ? new Date(request.createdAt).toLocaleString()
+                : "Not available"}
+            </p>
+            <p><strong>Location:</strong> {request.location}</p>
+
+            <p>
+              <strong>Status:</strong>{" "}
+              <span
+                style={{
+                  backgroundColor: getStatusColor(request.status),
+                  color: "white",
+                  padding: "5px 12px",
+                  borderRadius: "20px",
+                  marginLeft: "10px",
+                  fontWeight: "bold"
+                }}
+              >
+                {request.status}
+              </span>
+            </p>
+
+            <label>Assign Mechanic</label>
+
+            <br /><br />
+
+            <select
+              value={selectedMechanic[request.id] || ""}
+              onChange={(e) =>
+                setSelectedMechanic({
+                  ...selectedMechanic,
+                  [request.id]: e.target.value
+                })
+              }
+              disabled={request.status !== "Pending"}
+            >
+              <option value="">Select Mechanic</option>
+
+              {mechanics
+                .filter((mechanic) => mechanic.status === "Approved")
+                .map((mechanic) => (
+                  <option key={mechanic.id} value={mechanic.id}>
+                    {mechanic.fullName}
+                  </option>
+                ))}
+            </select>
+
+            <br /><br />
+
+            <button
+              onClick={() => assignMechanic(request.id)}
+              disabled={request.status !== "Pending"}
+            >
+              Assign Mechanic
+            </button>
+
+            <br /><br />
+
+            <button onClick={() => deleteRequest(request.id)}>
+              Delete Request
+            </button>
+          </div>
+        ))
+      )}
 
       <hr />
 
-      <input
-
-className="search-box"
-
-type="text"
-
-placeholder="Search Customer Name"
-
-value={search}
-
-onChange={(e)=>setSearch(e.target.value)}
-
-/>
-
+      {/* Mechanic Applications */}
       <h1>Mechanic Applications</h1>
 
-      <h2>Total Applications : {mechanics.length}</h2>
+      <h2>Total Applications: {mechanics.length}</h2>
 
-      {mechanics.map((mechanic) => (
+      {mechanics.length === 0 ? (
+        <p>No mechanic applications found.</p>
+      ) : (
+        mechanics.map((mechanic) => (
+          <div className="admin-card" key={mechanic.id}>
+            <h3>{mechanic.fullName}</h3>
 
-        <div
-          className="admin-card"
-          key={mechanic.id}
-        >
+            <p><strong>Phone:</strong> {mechanic.phoneNumber}</p>
+            <p><strong>Email:</strong> {mechanic.email}</p>
+            <p><strong>Workshop:</strong> {mechanic.workshopName}</p>
+            <p><strong>Experience:</strong> {mechanic.experience} Years</p>
+            <p><strong>Specialization:</strong> {mechanic.specialization}</p>
+            <p><strong>Address:</strong> {mechanic.address}</p>
 
-          <h3>{mechanic.fullName}</h3>
-
-          <p>
-            <strong>Phone:</strong>{" "}
-            {mechanic.phoneNumber}
-          </p>
-
-          <p>
-            <strong>Email:</strong>{" "}
-            {mechanic.email}
-          </p>
-
-          <p>
-            <strong>Workshop:</strong>{" "}
-            {mechanic.workshopName}
-          </p>
-
-          <p>
-            <strong>Experience:</strong>{" "}
-            {mechanic.experience} Years
-          </p>
-
-          <p>
-            <strong>Specialization:</strong>{" "}
-            {mechanic.specialization}
-          </p>
-
-          <p>
-            <strong>Address:</strong>{" "}
-            {mechanic.address}
-          </p>
-
-          <p>
-
-            <strong>Status : </strong>
-
-            <span
-              style={{
-                backgroundColor:
-                  getStatusColor(
-                    mechanic.status
-                  ),
-
-                color: "white",
-
-                padding: "5px 12px",
-
-                borderRadius: "20px",
-
-                marginLeft: "10px",
-
-                fontWeight: "bold"
-              }}
-            >
-              {mechanic.status}
-            </span>
-
-          </p>
-
-          {mechanic.status === "Pending" && (
-
-            <>
-
-              <button
-                onClick={() =>
-                  approveMechanic(
-                    mechanic.id
-                  )
-                }
-              >
-                Approve
-              </button>
-
-              <button
+            <p>
+              <strong>Status:</strong>{" "}
+              <span
                 style={{
-                  marginLeft: "10px"
+                  backgroundColor: getStatusColor(mechanic.status),
+                  color: "white",
+                  padding: "5px 12px",
+                  borderRadius: "20px",
+                  marginLeft: "10px",
+                  fontWeight: "bold"
                 }}
-                onClick={() =>
-                  rejectMechanic(
-                    mechanic.id
-                  )
-                }
               >
-                Reject
-              </button>
+                {mechanic.status}
+              </span>
+            </p>
 
-            </>
+            {mechanic.status === "Pending" && (
+              <>
+                <button onClick={() => approveMechanic(mechanic.id)}>
+                  Approve
+                </button>
 
-          )}
-
-        </div>
-
-      ))}
-
+                <button
+                  style={{ marginLeft: "10px" }}
+                  onClick={() => rejectMechanic(mechanic.id)}
+                >
+                  Reject
+                </button>
+              </>
+            )}
+          </div>
+        ))
+      )}
     </div>
-
   );
-
 }
 
 export default AdminDashboard;

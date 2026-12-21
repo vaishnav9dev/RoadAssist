@@ -1,56 +1,33 @@
+
 const jwt = require("jsonwebtoken");
 
-const SECRET_KEY = "roadassist_secret_key";
-
 const authenticateToken = (req, res, next) => {
-
     const authHeader = req.headers.authorization;
 
-    if (!authHeader) {
-
+    if (!authHeader || !authHeader.startsWith("Bearer ")) {
         return res.status(401).json({
             success: false,
-            message: "Access Denied. No Token Provided."
+            message: "Authentication required."
         });
-
     }
 
     const token = authHeader.split(" ")[1];
 
-    if (!token) {
-
-        return res.status(401).json({
-            success: false,
-            message: "Invalid Token"
-        });
-
-    }
-
     try {
-
         const decoded = jwt.verify(
             token,
-            SECRET_KEY
+            process.env.JWT_SECRET
         );
 
         req.user = decoded;
-
         next();
 
-    }
-
-    catch (err) {
-
+    } catch (error) {
         return res.status(401).json({
-
             success: false,
-
-            message: "Token Expired or Invalid"
-
+            message: "Invalid or expired token."
         });
-
     }
-
 };
 
 module.exports = authenticateToken;

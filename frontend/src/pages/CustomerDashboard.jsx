@@ -1,234 +1,113 @@
+
 import { useEffect, useState } from "react";
+import { apiRequest, logout } from "../services/api";
+import { useNavigate } from "react-router-dom";
 import "../styles/customer.css";
 
 function CustomerDashboard() {
+    const navigate = useNavigate();
 
-  const [requests, setRequests] = useState([]);
-  const [loading,setLoading]=useState(true);
+    const [requests, setRequests] = useState([]);
+    const [loading, setLoading] = useState(true);
+    const [error, setError] = useState("");
 
-  useEffect(() => {
+    const loadRequests = async () => {
+        try {
+            const data = await apiRequest("/requests");
 
-    const loadRequests = () => {
+            if (!Array.isArray(data)) {
+                throw new Error("Unexpected response from server.");
+            }
 
-      fetch("http://localhost:5000/requests")
-        .then((response) => response.json())
-        .then((data) => {
+            setRequests(data);
+            setError("");
+        } catch (err) {
+            setError(err.message);
 
-          setRequests(data);
-          setLoading(false);
-        });
-
+            if (
+                err.message.includes("token") ||
+                err.message.includes("Authentication")
+            ) {
+                logout();
+                navigate("/login");
+            }
+        } finally {
+            setLoading(false);
+        }
     };
 
-    loadRequests();
+    useEffect(() => {
+        loadRequests();
 
-    const interval = setInterval(
-      loadRequests,
-      3000
-    );
+        const interval = setInterval(loadRequests, 5000);
 
-    return () =>
-      clearInterval(interval);
+        return () => clearInterval(interval);
+    }, []);
 
-  }, []);
+    const handleLogout = () => {
+        logout();
+        navigate("/login");
+    };
 
+    if (loading) {
+        return <h2>Loading Customer Dashboard...</h2>;
+    }
 
-  if(loading){
+    return (
+        <div className="customer-container">
+            <button onClick={handleLogout}>Logout</button>
 
-return(
+            <h1>Customer Dashboard</h1>
+            <h2>Total Requests: {requests.length}</h2>
 
-<h2>
+            {error && <p style={{ color: "red" }}>{error}</p>}
 
-Loading Requests...
+            {requests.length === 0 && !error && (
+                <p>You haven't submitted any assistance requests yet.</p>
+            )}
 
-</h2>
+            {requests.map((request, index) => (
+                <div className="customer-card" key={request.id}>
+                    <div className="request-header">
+                        <h3>{request.customerName}</h3>
+                        <span className="request-id">
+                            Request #{index + 1}
+                        </span>
+                    </div>
 
-);
+                    <p><strong>Vehicle:</strong> {request.vehicleType}</p>
+                    <p><strong>Brand:</strong> {request.vehicleBrand}</p>
+                    <p><strong>Model:</strong> {request.vehicleModel}</p>
+                    <p><strong>Vehicle No:</strong> {request.vehicleNumber}</p>
+                    <p><strong>Problem:</strong> {request.problemType}</p>
+                    <p><strong>Description:</strong> {request.problemDescription}</p>
+                    <p><strong>Location:</strong> {request.location}</p>
+                    <p><strong>Priority:</strong> {request.priority}</p>
 
-}
-  return (
+                    <p>
+                        <strong>Requested At:</strong>{" "}
+                        {new Date(request.createdAt).toLocaleString()}
+                    </p>
 
-    <div className="customer-container">
+                    {request.completedAt && (
+                        <p>
+                            <strong>Completed At:</strong>{" "}
+                            {new Date(request.completedAt).toLocaleString()}
+                        </p>
+                    )}
 
-      <h1>
-        Customer Dashboard
-      </h1>
+                    <div className="status-badge">
+                        {request.status}
+                    </div>
 
-      <h2>
-        Total Requests: {requests.length}
-      </h2>
-
-      {requests.map((request, index) => (
-
-        <div
-          className="customer-card"
-          key={request.id}
-        >
-
-          <div className="request-header">
-
-            <h3>
-              {request.customerName}
-            </h3>
-
-            <span className="request-id">
-              Request #{index + 1}
-            </span>
-
-          </div>
-
-          <p>
-            <strong>Vehicle:</strong>{" "}
-            {request.vehicleType}
-          </p>
-
-          <p>
-            <strong>Brand:</strong>{" "}
-            {request.vehicleBrand}
-          </p>
-
-          <p>
-            <strong>Model:</strong>{" "}
-            {request.vehicleModel}
-          </p>
-
-          <p>
-            <strong>Vehicle No:</strong>{" "}
-            {request.vehicleNumber}
-          </p>
-
-          <p>
-            <strong>Problem:</strong>{" "}
-            {request.problemType}
-          </p>
-
-          <p>
-            <strong>Description:</strong>{" "}
-            {request.problemDescription}
-          </p>
-
-          <p>
-            <strong>Location:</strong>{" "}
-            {request.location}
-          </p>
-
-          <p>
-            <strong>Priority:</strong>{" "}
-            {request.priority}
-          </p>
-
-          <p>
-            <strong>Requested At:</strong>{" "}
-            { 
-            new Date(request.createdAt)
-            .toLocaleString()
-            }
-
-            {
-
-            request.completedAt &&(
-            <p> 
-              <strong>
-                Completed At:
-                </strong>{" "}{
-                new Date(
-                  request.completedAt
-                ).toLocaleString()
-                }
-                </p>
-                )
-                }
-            </p>
-
-          <div
-            className={
-              request.status === "Pending"
-                ? "status-badge pending-bg"
-
-                : request.status === "Accepted"
-                ? "status-badge accepted-bg"
-
-                : request.status === "Assigned"
-                ? "status-badge assigned-bg"
-
-                : "status-badge completed-bg"
-            }
-          >
-            {request.status}
-          </div>
-
-          <div className="progress-container">
-
-            <div
-              className={
-                ["Pending","Accepted","Assigned","Completed"]
-                .includes(request.status)
-                  ? "progress completed-step"
-                  : "progress"
-              }
-            >
-              Pending
-            </div>
-
-            <div
-              className={
-                ["Accepted","Assigned","Completed"]
-                .includes(request.status)
-                  ? "progress completed-step"
-                  : "progress"
-              }
-            >
-              Accepted
-            </div>
-
-            <div
-              className={
-                ["Assigned","Completed"]
-                .includes(request.status)
-                  ? "progress completed-step"
-                  : "progress"
-              }
-            >
-              Assigned
-            </div>
-
-            <div
-              className={
-                request.status === "Completed"
-                  ? "progress completed-step"
-                  : "progress"
-              }
-            >
-              Completed
-            </div>
-            <p>
-
-<strong>
-
-Assigned Mechanic:
-
-</strong>
-
-{
-
-request.assignedMechanicName ||
-
-"Searching..."
-
-}
-
-</p>
-
-          </div>
-
+                    <p>
+                        <strong>Assigned Mechanic:</strong>{" "}
+                        {request.assignedMechanicName || "Awaiting assignment"}
+                    </p>
+                </div>
+            ))}
         </div>
-
-      ))}
-
-    </div>
-
-  );
-
+    );
 }
 
 export default CustomerDashboard;

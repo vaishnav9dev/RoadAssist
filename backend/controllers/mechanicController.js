@@ -9,32 +9,67 @@ let mechanicCounter = 1;
 
 
 // Apply to become a mechanic
+
 const applyMechanic = (req, res) => {
+    try {
+        // 1. Get authenticated user information
+        const userId = req.user?.id;
 
-        const existingApplication = mechanicApplications.find(
-            (application) => application.userId === req.user.id
-        );
-
-        if (!req.user || !req.user.id) {
+        if (!userId) {
             return res.status(401).json({
                 success: false,
-                message: "Authenticated user information is missing."
+                message: "Authentication required."
             });
         }
 
-        //Duplicate check
+        // 2. Get application details
+        const {
+            fullName,
+            phoneNumber,
+            email,
+            workshopName,
+            experience,
+            specialization,
+            address,
+            latitude,
+            longitude
+        } = req.body;
+
+        // 3. Check required fields
+        if (
+            !fullName ||
+            !phoneNumber ||
+            !email ||
+            !workshopName ||
+            experience === undefined ||
+            experience === null ||
+            !specialization ||
+            !address
+        ) {
+            return res.status(400).json({
+                success: false,
+                message: "Please provide all required fields."
+            });
+        }
+
+        // 4. Prevent duplicate applications
+        const existingApplication = mechanicApplications.find(
+            application => application.userId === userId
+        );
+
         if (existingApplication) {
             return res.status(409).json({
                 success: false,
-                message: "You have already submitted a mechanic application."
+                message: "You have already submitted an application."
             });
         }
 
-        //valid experince
+        // 5. Validate experience
+        const experienceValue = Number(experience);
 
         if (
-            !Number.isInteger(Number(experience)) ||
-            Number(experience) < 0
+            !Number.isInteger(experienceValue) ||
+            experienceValue < 0
         ) {
             return res.status(400).json({
                 success: false,
@@ -42,107 +77,72 @@ const applyMechanic = (req, res) => {
             });
         }
 
-        //Valid phone number
-
+        // 6. Validate phone
         if (!/^\d{10}$/.test(String(phoneNumber))) {
             return res.status(400).json({
                 success: false,
-                message: "Phone number must contain exactly 10 digits."
+                message: "Phone number must contain 10 digits."
             });
         }
 
-        //valid email
+        // 7. Validate email
+        const normalizedEmail = String(email).trim().toLowerCase();
 
-        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(email))) {
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
             return res.status(400).json({
                 success: false,
                 message: "Please provide a valid email address."
             });
         }
 
-        const {
-        fullName,
-        phoneNumber,
-        email,
-        workshopName,
-        experience,
-        specialization,
-        address
-    } = req.body;
+        // 8. Create mechanic application
+        const mechanic = {
+            id: mechanicCounter++,
+            userId,
 
-    if (
-        !fullName ||
-        !phoneNumber ||
-        !email ||
-        !workshopName ||
-        experience === undefined ||
-        experience === null ||
-        !specialization ||
-        !address
-    ) {
-        return res.status(400).json({
+            fullName: String(fullName).trim(),
+            phoneNumber: String(phoneNumber),
+            email: normalizedEmail,
+            workshopName: String(workshopName).trim(),
+            experience: experienceValue,
+            specialization: String(specialization).trim(),
+            address: String(address).trim(),
+
+            latitude: latitude ?? null,
+            longitude: longitude ?? null,
+
+            status: "Pending",
+            rating: 0,
+            totalJobs: 0,
+            available: true,
+            joinedAt: new Date()
+        };
+
+        // 9. Store application
+        mechanicApplications.push(mechanic);
+
+        // 10. Send response
+        return res.status(201).json({
+            success: true,
+            message: "Application submitted successfully.",
+            mechanic
+        });
+
+    } catch (error) {
+        console.error("Mechanic application error:", error);
+
+        return res.status(500).json({
             success: false,
-            message: "Please provide all required mechanic application fields."
+            message: "Unable to submit application."
         });
     }
-    const mechanic = {
-
-        id: mechanicCounter++,
-
-        userId: req.user.id,
-
-        fullName: req.body.fullName,
-
-        phoneNumber: req.body.phoneNumber,
-
-        email: req.body.email,
-
-        workshopName: req.body.workshopName,
-
-        experience: req.body.experience,
-
-        specialization: req.body.specialization,
-
-        address: req.body.address,
-
-        latitude: req.body.latitude,
-
-        longitude: req.body.longitude,
-
-        status: "Pending",
-
-        rating: 0,
-
-        totalJobs: 0,
-
-        available: true,
-
-        joinedAt: new Date()
-
-    };
-
-
-    mechanicApplications.push(mechanic);
-
-
-    res.status(201).json({
-
-        success: true,
-
-        message: "Application Submitted Successfully",
-
-        mechanic
-
-    });
-
 };
+
 
 
 // Get all mechanic applications
 const getMechanicApplications = (req, res) => {
-
-    res.json(mechanicApplications);
-
+  res.status(200).json(mechanicApplications);
 };
 
 
@@ -284,17 +284,27 @@ const rejectMechanic = (req, res) => {
 
 };
 
+// Find an approved mechanic using mechanic ID
+const findApprovedMechanicById = (id) => {
+    return approvedMechanics.find(
+        mechanic => mechanic.id === Number(id)
+    );
+};
+
+// Find the approved mechanic account belonging to a user
+const findApprovedMechanicByUserId = (userId) => {
+    return approvedMechanics.find(
+        mechanic => mechanic.userId === Number(userId)
+    );
+};
+
 
 module.exports = {
-
     applyMechanic,
-
     getMechanicApplications,
-
     getApprovedMechanics,
-
     approveMechanic,
-
-    rejectMechanic
-
+    rejectMechanic,
+    findApprovedMechanicById,
+    findApprovedMechanicByUserId
 };
