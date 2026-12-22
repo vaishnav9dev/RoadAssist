@@ -41,12 +41,23 @@ function AdminDashboard() {
   const [requests, setRequests] = useState([]);
   const [applications, setApplications] = useState([]);
   const [approvedMechanics, setApprovedMechanics] = useState([]);
+  const [loadedDatasets, setLoadedDatasets] = useState({
+    requests: false,
+    applications: false,
+    approvedMechanics: false
+  });
+  const [loadErrors, setLoadErrors] = useState({
+    requests: "",
+    applications: "",
+    approvedMechanics: ""
+  });
   const [selectedMechanic, setSelectedMechanic] = useState({});
   const [search, setSearch] = useState("");
   const [requestFilter, setRequestFilter] = useState("All");
   const [applicationFilter, setApplicationFilter] = useState("All");
   const [busyAction, setBusyAction] = useState("");
-  const [error, setError] = useState(location.state?.authError || "");
+  const [authError, setAuthError] = useState(location.state?.authError || "");
+  const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [deleteTarget, setDeleteTarget] = useState(null);
 
@@ -66,29 +77,73 @@ function AdminDashboard() {
   const loadDashboardData = useCallback(async (isManualRefresh = false) => {
     if (isManualRefresh) {
       setRefreshing(true);
+      setAuthError("");
+      setError("");
     }
 
-    try {
-      const [requestsData, applicationsData, approvedData] = await Promise.all([
-        apiRequest("/requests"),
-        apiRequest("/mechanic-applications"),
-        apiRequest("/approved-mechanics")
-      ]);
+    const endpoints = [
+      {
+        key: "requests",
+        label: "customer requests",
+        url: "/requests",
+        setter: setRequests
+      },
+      {
+        key: "applications",
+        label: "mechanic applications",
+        url: "/mechanic-applications",
+        setter: setApplications
+      },
+      {
+        key: "approvedMechanics",
+        label: "approved mechanics",
+        url: "/approved-mechanics",
+        setter: setApprovedMechanics
+      }
+    ];
 
-      if (
-        !Array.isArray(requestsData) ||
-        !Array.isArray(applicationsData) ||
-        !Array.isArray(approvedData)
-      ) {
-        throw new Error("Unexpected response format from server.");
+    try {
+      const results = await Promise.allSettled(
+        endpoints.map((endpoint) => apiRequest(endpoint.url))
+      );
+
+      const unauthorizedResult = results.find(
+        (result) => result.status === "rejected" && result.reason?.status === 401
+      );
+      if (unauthorizedResult) {
+        await handleAuthError(
+          unauthorizedResult.reason,
+          "Session expired. Please log in again."
+        );
+        return;
       }
 
-      setRequests(requestsData);
-      setApplications(applicationsData);
-      setApprovedMechanics(approvedData);
-      setError("");
-    } catch (err) {
-      await handleAuthError(err, "Unable to load admin dashboard data.");
+      const nextErrors = {
+        requests: "",
+        applications: "",
+        approvedMechanics: ""
+      };
+      const loadedFlags = {};
+
+      results.forEach((result, index) => {
+        const { key, label, setter } = endpoints[index];
+
+        if (result.status === "fulfilled") {
+          if (Array.isArray(result.value)) {
+            setter(result.value);
+            loadedFlags[key] = true;
+          } else {
+            nextErrors[key] = `Unexpected response format for ${label}.`;
+          }
+        } else {
+          nextErrors[key] = result.reason?.message || `Unable to load ${label}.`;
+        }
+      });
+
+      if (Object.keys(loadedFlags).length > 0) {
+        setLoadedDatasets((prev) => ({ ...prev, ...loadedFlags }));
+      }
+      setLoadErrors(nextErrors);
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -236,6 +291,11 @@ function AdminDashboard() {
     availableMechanics: availableMechanics.length
   }), [requests, applications, availableMechanics]);
 
+  const combinedLoadError = useMemo(() => {
+    const messages = Object.values(loadErrors).filter(Boolean);
+    return messages.length > 0 ? messages.join(" ") : "";
+  }, [loadErrors]);
+
   const filteredRequests = useMemo(() => {
     const query = search.trim().toLowerCase();
 
@@ -246,12 +306,26 @@ function AdminDashboard() {
 
       if (!query) return true;
 
-      return (
-        String(request.id).includes(query) ||
-        (request.customerName || "").toLowerCase().includes(query) ||
-        (request.vehicleNumber || "").toLowerCase().includes(query) ||
-        (request.problemType || "").toLowerCase().includes(query) ||
-        (request.assignedMechanicName || "").toLowerCase().includes(query)
+      const brandAndModel = [request.vehicleBrand, request.vehicleModel]
+        .filter(Boolean)
+        .join(" ");
+
+      const searchableValues = [
+        request.id,
+        request.customerName,
+        request.phoneNumber,
+        request.vehicleNumber,
+        request.vehicleBrand,
+        request.vehicleModel,
+        brandAndModel,
+        request.problemType,
+        request.problemDescription,
+        request.assignedMechanicName,
+        request.location
+      ];
+
+      return searchableValues.some((value) =>
+        String(value ?? "").toLowerCase().includes(query)
       );
     });
   }, [requests, requestFilter, search]);
@@ -296,9 +370,21 @@ function AdminDashboard() {
           </button>
         </header>
 
+        {authError && (
+          <div className="admin-alert admin-alert-error" role="alert">
+            {authError}
+          </div>
+        )}
+
         {error && (
           <div className="admin-alert admin-alert-error" role="alert">
             {error}
+          </div>
+        )}
+
+        {combinedLoadError && combinedLoadError !== error && (
+          <div className="admin-alert admin-alert-error" role="alert">
+            {combinedLoadError}
           </div>
         )}
 
@@ -319,27 +405,39 @@ function AdminDashboard() {
             <section className="dashboard-summary" aria-label="Platform summary">
               <div className="summary-card">
                 <h3>Total Requests</h3>
-                <div className="summary-value">{stats.totalRequests}</div>
+                <div className="summary-value">
+                  {loadedDatasets.requests ? stats.totalRequests : "—"}
+                </div>
               </div>
               <div className="summary-card summary-card-amber">
                 <h3>Awaiting Assignment</h3>
-                <div className="summary-value">{stats.pendingRequests}</div>
+                <div className="summary-value">
+                  {loadedDatasets.requests ? stats.pendingRequests : "—"}
+                </div>
               </div>
               <div className="summary-card summary-card-blue">
                 <h3>Active Jobs</h3>
-                <div className="summary-value">{stats.activeRequests}</div>
+                <div className="summary-value">
+                  {loadedDatasets.requests ? stats.activeRequests : "—"}
+                </div>
               </div>
               <div className="summary-card summary-card-green">
                 <h3>Completed</h3>
-                <div className="summary-value">{stats.completedRequests}</div>
+                <div className="summary-value">
+                  {loadedDatasets.requests ? stats.completedRequests : "—"}
+                </div>
               </div>
               <div className="summary-card summary-card-amber">
                 <h3>Pending Applications</h3>
-                <div className="summary-value">{stats.pendingApplications}</div>
+                <div className="summary-value">
+                  {loadedDatasets.applications ? stats.pendingApplications : "—"}
+                </div>
               </div>
               <div className="summary-card summary-card-green">
                 <h3>Available Mechanics</h3>
-                <div className="summary-value">{stats.availableMechanics}</div>
+                <div className="summary-value">
+                  {loadedDatasets.approvedMechanics ? stats.availableMechanics : "—"}
+                </div>
               </div>
             </section>
 
@@ -383,7 +481,7 @@ function AdminDashboard() {
                   <input
                     className="search-box"
                     type="text"
-                    placeholder="Search by customer, ID, vehicle no, or problem..."
+                    placeholder="Search by customer, ID, phone, vehicle, problem, mechanic, or location..."
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
                   />
@@ -404,7 +502,12 @@ function AdminDashboard() {
                   </div>
                 </div>
 
-                {filteredRequests.length === 0 ? (
+                {!loadedDatasets.requests && loadErrors.requests ? (
+                  <div className="admin-empty-state" role="alert">
+                    <h3>Unable to load customer requests</h3>
+                    <p>{loadErrors.requests}</p>
+                  </div>
+                ) : loadedDatasets.requests && filteredRequests.length === 0 ? (
                   <div className="admin-empty-state">
                     <h3>No customer requests found</h3>
                     <p>
@@ -526,7 +629,9 @@ function AdminDashboard() {
                                 disabled={approvedMechanics.length === 0}
                               >
                                 <option value="">
-                                  {approvedMechanics.length === 0
+                                  {!loadedDatasets.approvedMechanics && loadErrors.approvedMechanics
+                                    ? "Unable to load approved mechanics"
+                                    : approvedMechanics.length === 0
                                     ? "No approved mechanics available"
                                     : "Select a mechanic..."}
                                 </option>
@@ -607,7 +712,12 @@ function AdminDashboard() {
                   </div>
                 </div>
 
-                {filteredApplications.length === 0 ? (
+                {!loadedDatasets.applications && loadErrors.applications ? (
+                  <div className="admin-empty-state" role="alert">
+                    <h3>Unable to load mechanic applications</h3>
+                    <p>{loadErrors.applications}</p>
+                  </div>
+                ) : loadedDatasets.applications && filteredApplications.length === 0 ? (
                   <div className="admin-empty-state">
                     <h3>No mechanic applications found</h3>
                     <p>
