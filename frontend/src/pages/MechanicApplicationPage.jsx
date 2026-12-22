@@ -9,13 +9,16 @@ function MechanicApplicationPage() {
   const navigate = useNavigate();
   const { user, logout, refreshUser } = useAuth();
 
-  const [fullName, setFullName] = useState("");
-  const [phoneNumber, setPhoneNumber] = useState("");
-  const [email, setEmail] = useState("");
+  const [fullName, setFullName] = useState(user?.name || "");
+  const [phoneNumber, setPhoneNumber] = useState(user?.phone || "");
+  const [email, setEmail] = useState(user?.email || "");
   const [workshopName, setWorkshopName] = useState("");
   const [experience, setExperience] = useState("");
   const [specialization, setSpecialization] = useState("");
   const [address, setAddress] = useState("");
+  const [latitude, setLatitude] = useState("");
+  const [longitude, setLongitude] = useState("");
+  const [locating, setLocating] = useState(false);
   const [loading, setLoading] = useState(false);
   const [checkingStatus, setCheckingStatus] = useState(true);
   const [error, setError] = useState("");
@@ -26,7 +29,12 @@ function MechanicApplicationPage() {
 
     const loadStatus = async () => {
       try {
-        await refreshUser();
+        const fresh = await refreshUser();
+        if (active && fresh) {
+          setFullName((prev) => prev || fresh.name || "");
+          setPhoneNumber((prev) => prev || fresh.phone || "");
+          setEmail((prev) => prev || fresh.email || "");
+        }
       } catch (err) {
         if (active && err.status === 401) {
           await logout();
@@ -61,6 +69,26 @@ function MechanicApplicationPage() {
     return "pending-bg";
   };
 
+  const handleCaptureLocation = () => {
+    setError("");
+    if (!navigator.geolocation) {
+      setError("Geolocation is not supported in your browser.");
+      return;
+    }
+    setLocating(true);
+    navigator.geolocation.getCurrentPosition(
+      (position) => {
+        setLatitude(String(Number(position.coords.latitude.toFixed(6))));
+        setLongitude(String(Number(position.coords.longitude.toFixed(6))));
+        setLocating(false);
+      },
+      () => {
+        setError("Unable to capture workshop coordinates.");
+        setLocating(false);
+      }
+    );
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
 
@@ -78,7 +106,7 @@ function MechanicApplicationPage() {
       !specialization ||
       !address.trim()
     ) {
-      setError("Please fill in all fields.");
+      setError("Please fill in all required fields.");
       return;
     }
 
@@ -94,7 +122,9 @@ function MechanicApplicationPage() {
       workshopName: workshopName.trim(),
       experience: Number(experience),
       specialization,
-      address: address.trim()
+      address: address.trim(),
+      latitude: latitude !== "" ? Number(latitude) : null,
+      longitude: longitude !== "" ? Number(longitude) : null
     };
 
     try {
@@ -108,23 +138,20 @@ function MechanicApplicationPage() {
       });
 
       setSuccess(
-        response.message ||
-        "Mechanic application submitted successfully!"
+        response.message || "Mechanic application submitted successfully!"
       );
 
-      setFullName("");
-      setPhoneNumber("");
-      setEmail("");
       setWorkshopName("");
       setExperience("");
       setSpecialization("");
       setAddress("");
+      setLatitude("");
+      setLongitude("");
 
       await refreshUser();
     } catch (err) {
       const message =
-        err.message ||
-        "Unable to submit application. Please try again.";
+        err.message || "Unable to submit application. Please try again.";
       setError(message);
 
       if (err.status === 401) {
@@ -149,7 +176,7 @@ function MechanicApplicationPage() {
             Become A RoadAssist Partner
           </h1>
           <p style={{ color: "#475569", marginBottom: "20px" }}>
-            Submit your workshop details for administrator review.
+            Submit your workshop details for administrator review. Your account remains a customer account until approved.
           </p>
 
           {error && (
@@ -194,7 +221,7 @@ function MechanicApplicationPage() {
 
               {mechanicStatus === "Rejected" && (
                 <p className="application-status-note">
-                  Your previous mechanic application was rejected. Under the current backend rules, each account can submit only one mechanic application, so reapplying is not currently available.
+                  Your previous mechanic application was rejected. Each account can submit one application under current MVP rules.
                 </p>
               )}
 
@@ -211,7 +238,7 @@ function MechanicApplicationPage() {
             <form onSubmit={handleSubmit} className="mechanic-application" style={{ display: "grid", gap: "14px" }}>
               <input
                 type="text"
-                placeholder="Full Name"
+                placeholder="Full Name *"
                 value={fullName}
                 onChange={(e) => setFullName(e.target.value)}
                 required
@@ -220,7 +247,7 @@ function MechanicApplicationPage() {
 
               <input
                 type="tel"
-                placeholder="Phone Number"
+                placeholder="Phone Number (10 digits) *"
                 value={phoneNumber}
                 onChange={(e) => setPhoneNumber(e.target.value)}
                 maxLength={10}
@@ -230,7 +257,7 @@ function MechanicApplicationPage() {
 
               <input
                 type="email"
-                placeholder="Email"
+                placeholder="Email *"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 required
@@ -239,7 +266,7 @@ function MechanicApplicationPage() {
 
               <input
                 type="text"
-                placeholder="Workshop Name"
+                placeholder="Workshop Name *"
                 value={workshopName}
                 onChange={(e) => setWorkshopName(e.target.value)}
                 required
@@ -248,10 +275,11 @@ function MechanicApplicationPage() {
 
               <input
                 type="number"
-                placeholder="Experience (Years)"
+                placeholder="Experience (Years) *"
                 value={experience}
                 onChange={(e) => setExperience(e.target.value)}
                 min="0"
+                max="70"
                 step="1"
                 required
                 style={{ padding: "12px", borderRadius: "10px", border: "1px solid #cbd5e1" }}
@@ -263,22 +291,39 @@ function MechanicApplicationPage() {
                 required
                 style={{ padding: "12px", borderRadius: "10px", border: "1px solid #cbd5e1", background: "white" }}
               >
-                <option value="">Select Specialization</option>
+                <option value="">Select Specialization *</option>
                 <option value="Bike Repair">Bike Repair</option>
                 <option value="Car Repair">Car Repair</option>
+                <option value="Puncture Repair">Puncture Repair</option>
+                <option value="Battery Support">Battery Support</option>
                 <option value="EV Service">EV Service</option>
                 <option value="Fuel Delivery">Fuel Delivery</option>
                 <option value="Tow Service">Tow Service</option>
               </select>
 
               <textarea
-                placeholder="Workshop Address"
+                placeholder="Workshop Address *"
                 value={address}
                 onChange={(e) => setAddress(e.target.value)}
                 required
                 rows="4"
                 style={{ padding: "12px", borderRadius: "10px", border: "1px solid #cbd5e1" }}
               />
+
+              <button
+                type="button"
+                className="action-btn action-btn-primary"
+                onClick={handleCaptureLocation}
+                disabled={locating}
+              >
+                {locating ? "Capturing Coordinates..." : "Capture Optional Workshop Coordinates"}
+              </button>
+
+              {latitude && longitude && (
+                <p style={{ fontSize: "13px", color: "#334155" }}>
+                  Workshop coordinates: {latitude}, {longitude}
+                </p>
+              )}
 
               <button type="submit" className="action-btn action-btn-success" disabled={loading}>
                 {loading ? "Submitting..." : "Submit Application"}

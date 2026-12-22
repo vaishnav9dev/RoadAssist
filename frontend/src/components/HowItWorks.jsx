@@ -36,8 +36,7 @@ function HowItWorks() {
           <h3>Track Progress</h3>
 
           <p>
-            Monitor service status in
-            real time.
+            Follow status updates as your mechanic accepts and completes the repair.
           </p>
         </div>
 

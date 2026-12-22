@@ -1,69 +1,160 @@
 const jwt = require("jsonwebtoken");
-const { findUserById, isTokenRevoked } = require("../data/users");
+const { getStore } = require("../db");
 
-const authenticateToken = (req, res, next) => {
-    const authHeader = req.headers.authorization;
+const SESSION_COOKIE_NAME = "roadassist_session";
 
-    if (!authHeader || !authHeader.startsWith("Bearer ")) {
-        return res.status(401).json({
-            success: false,
-            message: "Authentication required. Please log in."
-        });
-    }
-
+const extractTokenFromRequest = (req) => {
+  const authHeader = req.headers.authorization;
+  if (authHeader && authHeader.startsWith("Bearer ")) {
     const token = authHeader.slice(7).trim();
+    if (token) {
+      return { token, source: "bearer" };
+    }
+  }
 
-    if (!token) {
-        return res.status(401).json({
-            success: false,
-            message: "Authentication required. Please log in."
-        });
+  const cookieToken = req.cookies?.[SESSION_COOKIE_NAME];
+  if (typeof cookieToken === "string" && cookieToken.trim()) {
+    return { token: cookieToken.trim(), source: "cookie" };
+  }
+
+  return { token: null, source: null };
+};
+
+const getSessionCookieOptions = (req) => {
+  const isProduction = process.env.NODE_ENV === "production";
+  const forwardedProto = String(req.headers["x-forwarded-proto"] || "")
+    .split(",")[0]
+    .trim()
+    .toLowerCase();
+  const isHttps = req.secure || forwardedProto === "https";
+  const useCrossSiteSecureCookie = isProduction || isHttps;
+
+  return {
+    httpOnly: true,
+    secure: useCrossSiteSecureCookie,
+    sameSite: useCrossSiteSecureCookie ? "none" : "lax",
+    ...(useCrossSiteSecureCookie ? { partitioned: true } : {}),
+    path: "/",
+    maxAge: 7 * 24 * 60 * 60 * 1000
+  };
+};
+
+const setSessionCookie = (req, res, token) => {
+  res.cookie(SESSION_COOKIE_NAME, token, getSessionCookieOptions(req));
+};
+
+const clearSessionCookie = (req, res) => {
+  const opts = getSessionCookieOptions(req);
+  res.clearCookie(SESSION_COOKIE_NAME, {
+    httpOnly: opts.httpOnly,
+    secure: opts.secure,
+    sameSite: opts.sameSite,
+    ...(opts.partitioned ? { partitioned: true } : {}),
+    path: "/"
+  });
+};
+
+const verifyCsrfForCookieAuth = (allowedOrigins = []) => {
+  const stateChanging = new Set(["POST", "PUT", "PATCH", "DELETE"]);
+
+  return (req, res, next) => {
+    if (!stateChanging.has(req.method)) {
+      return next();
     }
 
-    try {
-        const decoded = jwt.verify(token, process.env.JWT_SECRET);
-
-        if (isTokenRevoked(decoded.jti)) {
-            return res.status(401).json({
-                success: false,
-                message: "Session has been logged out. Please log in again."
-            });
-        }
-
-        const user = findUserById(decoded.id);
-
-        if (!user) {
-            return res.status(401).json({
-                success: false,
-                message: "User account no longer exists. Please log in again."
-            });
-        }
-
-        // Use the authoritative role and identity from the server user store
-        // so role promotions/revocations take effect immediately.
-        req.user = {
-            id: user.id,
-            role: user.role,
-            email: user.email,
-            name: user.name
-        };
-        req.auth = {
-            jti: decoded.jti,
-            exp: decoded.exp
-        };
-
-        next();
-    } catch (error) {
-        const message =
-            error.name === "TokenExpiredError"
-                ? "Your session has expired. Please log in again."
-                : "Invalid authentication token. Please log in again.";
-
-        return res.status(401).json({
-            success: false,
-            message
-        });
+    const { source } = extractTokenFromRequest(req);
+    if (source !== "cookie") {
+      return next();
     }
+
+    const customHeader = req.headers["x-requested-with"];
+    const originHeader = req.headers.origin;
+    const hostHeader = req.headers["x-forwarded-host"] || req.headers.host || "";
+    const normalizedHost = String(hostHeader).split(",")[0].trim().toLowerCase();
+
+    let originAllowed = !originHeader;
+    if (originHeader) {
+      try {
+        const originUrl = new URL(originHeader);
+        const originHost = originUrl.host.toLowerCase();
+        originAllowed =
+          originHost === normalizedHost ||
+          allowedOrigins.includes(originHeader.replace(/\/+$/, ""));
+      } catch {
+        originAllowed = false;
+      }
+    }
+
+    if (!originAllowed || customHeader !== "RoadAssist") {
+      return res.status(403).json({
+        success: false,
+        message: "CSRF verification failed. Please refresh and try again."
+      });
+    }
+
+    return next();
+  };
+};
+
+const authenticateToken = async (req, res, next) => {
+  const { token, source } = extractTokenFromRequest(req);
+
+  if (!token) {
+    return res.status(401).json({
+      success: false,
+      message: "Authentication required. Please log in."
+    });
+  }
+
+  try {
+    const decoded = jwt.verify(token, process.env.JWT_SECRET);
+    const store = getStore();
+
+    if (await store.isTokenRevoked(decoded.jti)) {
+      return res.status(401).json({
+        success: false,
+        message: "Session has been logged out. Please log in again."
+      });
+    }
+
+    const user = await store.findUserById(decoded.id);
+    if (!user) {
+      return res.status(401).json({
+        success: false,
+        message: "User account no longer exists. Please log in again."
+      });
+    }
+
+    // Always use live DB role & identity so promotions/revocations take effect immediately.
+    req.user = {
+      id: user.id,
+      role: user.role,
+      email: user.email,
+      name: user.name
+    };
+    req.auth = {
+      jti: decoded.jti,
+      exp: decoded.exp,
+      source
+    };
+
+    return next();
+  } catch (error) {
+    const message =
+      error.name === "TokenExpiredError"
+        ? "Your session has expired. Please log in again."
+        : "Invalid authentication token. Please log in again.";
+
+    return res.status(401).json({
+      success: false,
+      message
+    });
+  }
 };
 
 module.exports = authenticateToken;
+module.exports.SESSION_COOKIE_NAME = SESSION_COOKIE_NAME;
+module.exports.setSessionCookie = setSessionCookie;
+module.exports.clearSessionCookie = clearSessionCookie;
+module.exports.verifyCsrfForCookieAuth = verifyCsrfForCookieAuth;
+module.exports.extractTokenFromRequest = extractTokenFromRequest;

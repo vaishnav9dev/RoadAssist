@@ -12,6 +12,8 @@ import RequestPage from "../pages/RequestPage";
 import SuccessPage from "../pages/SuccessPage";
 import ForgotPasswordPage from "../pages/ForgotPassword";
 import MechanicApplicationPage from "../pages/MechanicApplicationPage";
+import NearbyServicesPage from "../pages/NearbyServicesPages";
+import NotFoundPage from "../pages/NotFoundPage";
 
 function AppRoutes() {
   return (
@@ -22,6 +24,7 @@ function AppRoutes() {
           <Route path="/login" element={<LoginPage />} />
           <Route path="/register" element={<RegisterPage />} />
           <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+          <Route path="/nearby" element={<NearbyServicesPage />} />
           <Route path="/success" element={<SuccessPage />} />
 
           <Route
@@ -64,6 +67,7 @@ function AppRoutes() {
               </ProtectedRoute>
             }
           />
+          <Route path="*" element={<NotFoundPage />} />
         </Routes>
       </BrowserRouter>
     </AuthProvider>

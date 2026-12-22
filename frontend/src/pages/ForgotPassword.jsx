@@ -1,37 +1,26 @@
-import { useState } from "react";
+import { Link } from "react-router-dom";
+import Navbar from "../components/Navbar";
+import "../styles/login.css";
 
 function ForgotPasswordPage() {
-  const [email, setEmail] = useState("");
-
-  const handleSubmit = () => {
-    alert(
-      "Password reset link sent to email"
-    );
-  };
-
   return (
-    <div className="login-page">
-
-      <div className="login-card">
-
-        <h2>Forgot Password</h2>
-
-        <input
-          type="email"
-          placeholder="Enter Email"
-          value={email}
-          onChange={(e) =>
-            setEmail(e.target.value)
-          }
-        />
-
-        <button onClick={handleSubmit}>
-          Send Reset Link
-        </button>
-
+    <>
+      <Navbar />
+      <div className="login-page">
+        <div className="login-card">
+          <h1>RoadAssist</h1>
+          <h2>Password Recovery</h2>
+          <p>
+            Automated email password reset is not configured in this MVP release.
+            Please contact your RoadAssist administrator if you need help regaining
+            access to your account.
+          </p>
+          <p className="register-link">
+            <Link to="/login">Back to Login</Link>
+          </p>
+        </div>
       </div>
-
-    </div>
+    </>
   );
 }
 

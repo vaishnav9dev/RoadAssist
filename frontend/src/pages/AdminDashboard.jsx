@@ -1,13 +1,21 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import Navbar from "../components/Navbar";
-import { apiRequest } from "../services/api";
+import { apiRequest, getApiUrl } from "../services/api";
 import { useAuth } from "../context/AuthContext";
+import { buildOpenStreetMapUrl } from "../utils/maps";
 import "../styles/admin.css";
 
-const REQUEST_FILTERS = ["All", "Pending", "Assigned", "Accepted", "Repairing", "Completed"];
+const REQUEST_FILTERS = ["All", "Pending", "Assigned", "Accepted", "Repairing", "Completed", "Cancelled"];
 const APPLICATION_FILTERS = ["All", "Pending", "Approved", "Rejected"];
 const ACTIVE_STATUSES = new Set(["Assigned", "Accepted", "Repairing"]);
+const DIRECTORY_CATEGORIES = [
+  "Mechanic Workshop",
+  "Fuel Station",
+  "EV Charging",
+  "Towing Provider",
+  "Battery Support"
+];
 
 const getStatusBadgeClass = (status) => {
   switch (status) {
@@ -18,6 +26,7 @@ const getStatusBadgeClass = (status) => {
     case "Completed": return "badge-completed";
     case "Approved": return "badge-approved";
     case "Rejected": return "badge-rejected";
+    case "Cancelled": return "badge-rejected";
     default: return "badge-pending";
   }
 };
@@ -41,15 +50,18 @@ function AdminDashboard() {
   const [requests, setRequests] = useState([]);
   const [applications, setApplications] = useState([]);
   const [approvedMechanics, setApprovedMechanics] = useState([]);
+  const [directoryEntries, setDirectoryEntries] = useState([]);
   const [loadedDatasets, setLoadedDatasets] = useState({
     requests: false,
     applications: false,
-    approvedMechanics: false
+    approvedMechanics: false,
+    directory: false
   });
   const [loadErrors, setLoadErrors] = useState({
     requests: "",
     applications: "",
-    approvedMechanics: ""
+    approvedMechanics: "",
+    directory: ""
   });
   const [selectedMechanic, setSelectedMechanic] = useState({});
   const [search, setSearch] = useState("");
@@ -60,6 +72,21 @@ function AdminDashboard() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [deleteTarget, setDeleteTarget] = useState(null);
+  const [cancelTarget, setCancelTarget] = useState(null);
+  const [cancelReason, setCancelReason] = useState("");
+  const [directoryForm, setDirectoryForm] = useState({
+    id: null,
+    name: "",
+    category: "Mechanic Workshop",
+    address: "",
+    phone: "",
+    hours: "",
+    description: "",
+    latitude: "",
+    longitude: "",
+    isDemo: false,
+    active: true
+  });
 
   const handleAuthError = useCallback(async (err, fallbackMessage) => {
     const message = err.message || fallbackMessage;
@@ -99,6 +126,12 @@ function AdminDashboard() {
         label: "approved mechanics",
         url: "/approved-mechanics",
         setter: setApprovedMechanics
+      },
+      {
+        key: "directory",
+        label: "service directory",
+        url: "/admin/directory",
+        setter: setDirectoryEntries
       }
     ];
 
@@ -121,7 +154,8 @@ function AdminDashboard() {
       const nextErrors = {
         requests: "",
         applications: "",
-        approvedMechanics: ""
+        approvedMechanics: "",
+        directory: ""
       };
       const loadedFlags = {};
 
@@ -265,6 +299,104 @@ function AdminDashboard() {
     } catch (err) {
       setDeleteTarget(null);
       await handleAuthError(err, "Unable to delete request.");
+    } finally {
+      setBusyAction("");
+    }
+  };
+
+  // Cancel customer request (admin operational exception)
+  const confirmCancelRequest = async () => {
+    if (!cancelTarget) return;
+    const targetId = cancelTarget.id;
+    setBusyAction(`cancel-${targetId}`);
+    setError("");
+    setNotice("");
+
+    try {
+      const data = await apiRequest(`/cancel-request/${targetId}`, {
+        method: "PUT",
+        body: JSON.stringify({ reason: cancelReason.trim() })
+      });
+      setCancelTarget(null);
+      setCancelReason("");
+      setNotice(data.message || `Request #${targetId} cancelled.`);
+      await loadDashboardData(false);
+    } catch (err) {
+      setCancelTarget(null);
+      setCancelReason("");
+      await handleAuthError(err, "Unable to cancel request.");
+    } finally {
+      setBusyAction("");
+    }
+  };
+
+  const resetDirectoryForm = () => {
+    setDirectoryForm({
+      id: null,
+      name: "",
+      category: "Mechanic Workshop",
+      address: "",
+      phone: "",
+      hours: "",
+      description: "",
+      latitude: "",
+      longitude: "",
+      isDemo: false,
+      active: true
+    });
+  };
+
+  const handleSaveDirectoryEntry = async (e) => {
+    e.preventDefault();
+    setError("");
+    setNotice("");
+    setBusyAction("save-directory");
+
+    const payload = {
+      name: directoryForm.name.trim(),
+      category: directoryForm.category,
+      address: directoryForm.address.trim(),
+      phone: directoryForm.phone.trim(),
+      hours: directoryForm.hours.trim(),
+      description: directoryForm.description.trim(),
+      latitude: directoryForm.latitude !== "" ? Number(directoryForm.latitude) : null,
+      longitude: directoryForm.longitude !== "" ? Number(directoryForm.longitude) : null,
+      isDemo: directoryForm.isDemo,
+      active: directoryForm.active
+    };
+
+    try {
+      const isEditing = Boolean(directoryForm.id);
+      const data = await apiRequest(
+        isEditing ? `/admin/directory/${directoryForm.id}` : "/admin/directory",
+        {
+          method: isEditing ? "PUT" : "POST",
+          body: JSON.stringify(payload)
+        }
+      );
+      setNotice(data.message || (isEditing ? "Directory entry updated." : "Directory entry created."));
+      resetDirectoryForm();
+      await loadDashboardData(false);
+    } catch (err) {
+      await handleAuthError(err, "Unable to save directory entry.");
+    } finally {
+      setBusyAction("");
+    }
+  };
+
+  const handleDeleteDirectoryEntry = async (id) => {
+    setError("");
+    setNotice("");
+    setBusyAction(`del-dir-${id}`);
+    try {
+      const data = await apiRequest(`/admin/directory/${id}`, { method: "DELETE" });
+      setNotice(data.message || "Directory entry deleted.");
+      if (directoryForm.id === id) {
+        resetDirectoryForm();
+      }
+      await loadDashboardData(false);
+    } catch (err) {
+      await handleAuthError(err, "Unable to delete directory entry.");
     } finally {
       setBusyAction("");
     }
@@ -472,6 +604,17 @@ function AdminDashboard() {
                   {applications.length}
                 </span>
               </button>
+
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === "directory"}
+                className={`admin-tab ${activeTab === "directory" ? "admin-tab-active" : ""}`}
+                onClick={() => setActiveTab("directory")}
+              >
+                Service Directory
+                <span className="tab-count">{directoryEntries.length}</span>
+              </button>
             </div>
 
             {/* Customer Requests Tab */}
@@ -584,6 +727,58 @@ function AdminDashboard() {
                             </p>
                           </div>
 
+                          {request.lastDeclinedAt && request.status === "Pending" && (
+                            <p className="admin-hint" style={{ color: "#b91c1c" }}>
+                              Previously declined by mechanic
+                              {request.lastDeclinedReason ? `: ${request.lastDeclinedReason}` : ""}. Ready for reassignment.
+                            </p>
+                          )}
+
+                          {request.status === "Cancelled" && (
+                            <p className="admin-hint" style={{ color: "#b91c1c" }}>
+                              Cancelled{request.cancelledByRole ? ` by ${request.cancelledByRole}` : ""}
+                              {request.cancellationReason ? `: ${request.cancellationReason}` : ""}.
+                            </p>
+                          )}
+
+                          {(buildOpenStreetMapUrl({
+                            latitude: request.latitude,
+                            longitude: request.longitude,
+                            address: request.location
+                          }) ||
+                            (request.hasPhoto && request.photoUrl)) && (
+                            <div style={{ display: "flex", gap: "12px", flexWrap: "wrap", marginBottom: "10px" }}>
+                              {buildOpenStreetMapUrl({
+                                latitude: request.latitude,
+                                longitude: request.longitude,
+                                address: request.location
+                              }) && (
+                                <a
+                                  href={buildOpenStreetMapUrl({
+                                    latitude: request.latitude,
+                                    longitude: request.longitude,
+                                    address: request.location
+                                  })}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  style={{ fontSize: "13px", fontWeight: 600, color: "#1d4ed8" }}
+                                >
+                                  Open on Map
+                                </a>
+                              )}
+                              {request.hasPhoto && request.photoUrl && (
+                                <a
+                                  href={getApiUrl(request.photoUrl)}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  style={{ fontSize: "13px", fontWeight: 600, color: "#1d4ed8" }}
+                                >
+                                  View Vehicle Photo
+                                </a>
+                              )}
+                            </div>
+                          )}
+
                           {request.assignedMechanicName && (
                             <div className="admin-assigned-box">
                               <h4>Assigned Mechanic</h4>
@@ -675,6 +870,19 @@ function AdminDashboard() {
                           )}
 
                           <div className="admin-card-actions">
+                            {!["Completed", "Cancelled"].includes(request.status) && (
+                              <button
+                                type="button"
+                                className="admin-btn admin-btn-secondary"
+                                onClick={() => {
+                                  setCancelTarget(request);
+                                  setCancelReason("");
+                                }}
+                                disabled={busyAction === `cancel-${request.id}`}
+                              >
+                                Cancel Request
+                              </button>
+                            )}
                             <button
                               type="button"
                               className="admin-btn admin-btn-outline-danger"
@@ -818,7 +1026,236 @@ function AdminDashboard() {
                 )}
               </section>
             )}
+
+            {/* Service Directory Tab */}
+            {activeTab === "directory" && (
+              <section role="tabpanel" aria-label="Service directory">
+                <form className="admin-card" onSubmit={handleSaveDirectoryEntry} style={{ marginBottom: "24px" }}>
+                  <h3 className="admin-card-title" style={{ marginBottom: "14px" }}>
+                    {directoryForm.id ? `Edit Directory Entry #${directoryForm.id}` : "Add Directory Entry"}
+                  </h3>
+                  <div className="admin-detail-grid" style={{ gap: "12px" }}>
+                    <input
+                      type="text"
+                      className="search-box"
+                      placeholder="Business / Hub Name *"
+                      value={directoryForm.name}
+                      onChange={(e) => setDirectoryForm((prev) => ({ ...prev, name: e.target.value }))}
+                      required
+                    />
+                    <select
+                      className="admin-select"
+                      value={directoryForm.category}
+                      onChange={(e) => setDirectoryForm((prev) => ({ ...prev, category: e.target.value }))}
+                    >
+                      {DIRECTORY_CATEGORIES.map((cat) => (
+                        <option key={cat} value={cat}>{cat}</option>
+                      ))}
+                    </select>
+                    <input
+                      type="text"
+                      className="search-box"
+                      placeholder="Address *"
+                      value={directoryForm.address}
+                      onChange={(e) => setDirectoryForm((prev) => ({ ...prev, address: e.target.value }))}
+                      required
+                    />
+                    <input
+                      type="text"
+                      className="search-box"
+                      placeholder="Phone (optional)"
+                      value={directoryForm.phone}
+                      onChange={(e) => setDirectoryForm((prev) => ({ ...prev, phone: e.target.value }))}
+                    />
+                    <input
+                      type="text"
+                      className="search-box"
+                      placeholder="Hours (optional, e.g., 24/7)"
+                      value={directoryForm.hours}
+                      onChange={(e) => setDirectoryForm((prev) => ({ ...prev, hours: e.target.value }))}
+                    />
+                    <input
+                      type="text"
+                      className="search-box"
+                      placeholder="Description (optional)"
+                      value={directoryForm.description}
+                      onChange={(e) => setDirectoryForm((prev) => ({ ...prev, description: e.target.value }))}
+                    />
+                    <input
+                      type="number"
+                      step="any"
+                      className="search-box"
+                      placeholder="Latitude (optional)"
+                      value={directoryForm.latitude}
+                      onChange={(e) => setDirectoryForm((prev) => ({ ...prev, latitude: e.target.value }))}
+                    />
+                    <input
+                      type="number"
+                      step="any"
+                      className="search-box"
+                      placeholder="Longitude (optional)"
+                      value={directoryForm.longitude}
+                      onChange={(e) => setDirectoryForm((prev) => ({ ...prev, longitude: e.target.value }))}
+                    />
+                  </div>
+                  <div style={{ display: "flex", gap: "18px", flexWrap: "wrap", margin: "12px 0" }}>
+                    <label style={{ fontSize: "14px", display: "flex", alignItems: "center", gap: "6px" }}>
+                      <input
+                        type="checkbox"
+                        checked={directoryForm.isDemo}
+                        onChange={(e) => setDirectoryForm((prev) => ({ ...prev, isDemo: e.target.checked }))}
+                      />
+                      Mark as Demo Listing
+                    </label>
+                    <label style={{ fontSize: "14px", display: "flex", alignItems: "center", gap: "6px" }}>
+                      <input
+                        type="checkbox"
+                        checked={directoryForm.active}
+                        onChange={(e) => setDirectoryForm((prev) => ({ ...prev, active: e.target.checked }))}
+                      />
+                      Visible in Public Directory
+                    </label>
+                  </div>
+                  <div className="admin-card-actions">
+                    <button
+                      type="submit"
+                      className="admin-btn admin-btn-primary"
+                      disabled={busyAction === "save-directory"}
+                    >
+                      {busyAction === "save-directory"
+                        ? "Saving..."
+                        : directoryForm.id
+                        ? "Update Entry"
+                        : "Add Entry"}
+                    </button>
+                    {directoryForm.id && (
+                      <button
+                        type="button"
+                        className="admin-btn admin-btn-secondary"
+                        onClick={resetDirectoryForm}
+                      >
+                        Cancel Edit
+                      </button>
+                    )}
+                  </div>
+                </form>
+
+                {!loadedDatasets.directory && loadErrors.directory ? (
+                  <div className="admin-empty-state" role="alert">
+                    <h3>Unable to load service directory</h3>
+                    <p>{loadErrors.directory}</p>
+                  </div>
+                ) : loadedDatasets.directory && directoryEntries.length === 0 ? (
+                  <div className="admin-empty-state">
+                    <h3>No directory entries yet</h3>
+                    <p>Add verified local workshops, fuel stations, or EV charging hubs above.</p>
+                  </div>
+                ) : (
+                  <div className="admin-grid">
+                    {directoryEntries.map((entry) => (
+                      <article className="admin-card" key={entry.id}>
+                        <div className="admin-card-header">
+                          <div>
+                            <h3 className="admin-card-title">{entry.name}</h3>
+                            <p className="admin-card-meta">{entry.category}</p>
+                          </div>
+                          <div className="admin-badges">
+                            {entry.isDemo && (
+                              <span className="admin-badge badge-pending">Demo</span>
+                            )}
+                            <span className={`admin-badge ${entry.active ? "badge-approved" : "badge-rejected"}`}>
+                              {entry.active ? "Active" : "Hidden"}
+                            </span>
+                          </div>
+                        </div>
+                        <p>{entry.address}</p>
+                        {entry.hours && <p className="admin-hint">{entry.hours}</p>}
+                        {entry.phone && <p className="admin-hint">Phone: {entry.phone}</p>}
+                        <div className="admin-card-actions">
+                          <button
+                            type="button"
+                            className="admin-btn admin-btn-secondary"
+                            onClick={() =>
+                              setDirectoryForm({
+                                id: entry.id,
+                                name: entry.name || "",
+                                category: entry.category || "Mechanic Workshop",
+                                address: entry.address || "",
+                                phone: entry.phone || "",
+                                hours: entry.hours || "",
+                                description: entry.description || "",
+                                latitude: entry.latitude ?? "",
+                                longitude: entry.longitude ?? "",
+                                isDemo: Boolean(entry.isDemo),
+                                active: entry.active !== false
+                              })
+                            }
+                          >
+                            Edit
+                          </button>
+                          <button
+                            type="button"
+                            className="admin-btn admin-btn-outline-danger"
+                            onClick={() => handleDeleteDirectoryEntry(entry.id)}
+                            disabled={busyAction === `del-dir-${entry.id}`}
+                          >
+                            {busyAction === `del-dir-${entry.id}` ? "Deleting..." : "Delete"}
+                          </button>
+                        </div>
+                      </article>
+                    ))}
+                  </div>
+                )}
+              </section>
+            )}
           </>
+        )}
+
+        {/* In-page cancel confirmation modal */}
+        {cancelTarget && (
+          <div
+            className="admin-modal-backdrop"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="cancel-modal-title"
+          >
+            <div className="admin-modal">
+              <h3 id="cancel-modal-title">Cancel Request #{cancelTarget.id}?</h3>
+              <p>
+                Cancel <strong>{cancelTarget.customerName}</strong>'s request?
+                {cancelTarget.assignedMechanicName
+                  ? ` ${cancelTarget.assignedMechanicName} will be released back to available status.`
+                  : ""}
+              </p>
+              <textarea
+                rows={3}
+                placeholder="Optional cancellation reason"
+                value={cancelReason}
+                onChange={(e) => setCancelReason(e.target.value)}
+                style={{ width: "100%", padding: "10px", borderRadius: "8px", border: "1px solid #cbd5e1", margin: "10px 0 14px" }}
+              />
+              <div className="admin-modal-actions">
+                <button
+                  type="button"
+                  className="admin-btn admin-btn-secondary"
+                  onClick={() => {
+                    setCancelTarget(null);
+                    setCancelReason("");
+                  }}
+                >
+                  Keep Request
+                </button>
+                <button
+                  type="button"
+                  className="admin-btn admin-btn-danger"
+                  onClick={confirmCancelRequest}
+                  disabled={busyAction === `cancel-${cancelTarget.id}`}
+                >
+                  {busyAction === `cancel-${cancelTarget.id}` ? "Cancelling..." : "Confirm Cancel"}
+                </button>
+              </div>
+            </div>
+          </div>
         )}
 
         {/* In-page confirmation modal (replaces window.confirm) */}

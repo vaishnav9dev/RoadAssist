@@ -1,421 +1,292 @@
-
+const { getStore } = require("../db");
 const {
-    findApprovedMechanicById,
-    findApprovedMechanicByUserId
-} = require("./mechanicController");
-const { findUserById } = require("../data/users");
+  ALLOWED_VEHICLE_TYPES,
+  ALLOWED_PROBLEM_TYPES,
+  ALLOWED_PRIORITIES,
+  ALLOWED_SERVICE_TIMES
+} = require("../db/constants");
+const {
+  validatePhotoFile,
+  saveVehiclePhoto,
+  readVehiclePhoto,
+  deleteVehiclePhoto
+} = require("../services/storageService");
+const {
+  cleanString,
+  isValidPhone,
+  parsePositiveInt,
+  parseOptionalCoordinate,
+  parsePagination,
+  AppError
+} = require("../utils/validation");
 
-// Temporary in-memory request storage
-let requests = [];
-let requestCounter = 1;
-
-const ACTIVE_JOB_STATUSES = new Set(["Assigned", "Accepted", "Repairing"]);
-
-const parsePositiveInt = (value) => {
-    const num = Number(value);
-    return Number.isInteger(num) && num > 0 ? num : null;
+const handleError = (res, error, fallbackMessage) => {
+  if (error instanceof AppError) {
+    return res.status(error.status).json({
+      success: false,
+      message: error.message
+    });
+  }
+  console.error(fallbackMessage, error);
+  return res.status(500).json({
+    success: false,
+    message: fallbackMessage
+  });
 };
 
-const hasActiveJobForMechanic = (mechanicId) => {
-    return requests.some(
-        (item) =>
-            item.assignedMechanicId === mechanicId &&
-            ACTIVE_JOB_STATUSES.has(item.status)
+// CUSTOMER: Create a roadside assistance request (JSON or multipart/form-data with optional photo)
+const createRequest = async (req, res) => {
+  let savedPhotoMeta = null;
+  try {
+    const customerName = cleanString(req.body?.customerName, 120);
+    const phoneNumber = cleanString(req.body?.phoneNumber, 20);
+    const vehicleTypeRaw = cleanString(req.body?.vehicleType, 40) || "Car";
+    const vehicleBrand = cleanString(req.body?.vehicleBrand, 80);
+    const vehicleModel = cleanString(req.body?.vehicleModel, 80);
+    const vehicleNumber = cleanString(req.body?.vehicleNumber, 40).toUpperCase();
+    const problemTypeRaw = cleanString(req.body?.problemType, 80) || "Puncture Repair";
+    const problemDescription = cleanString(req.body?.problemDescription, 1500);
+    const serviceTimeRaw = cleanString(req.body?.serviceTime, 40) || "Immediately";
+    const priorityRaw = cleanString(req.body?.priority, 30) || "Normal";
+    const location = cleanString(req.body?.location, 400);
+
+    if (!customerName || !phoneNumber || !vehicleNumber || !problemDescription) {
+      throw new AppError(400, "Please fill all required fields.");
+    }
+
+    if (!isValidPhone(phoneNumber)) {
+      throw new AppError(400, "Phone number must contain 10 digits.");
+    }
+
+    if (!ALLOWED_VEHICLE_TYPES.has(vehicleTypeRaw)) {
+      throw new AppError(400, "Please select a valid vehicle type.");
+    }
+
+    if (!ALLOWED_PROBLEM_TYPES.has(problemTypeRaw)) {
+      throw new AppError(400, "Please select a valid problem category.");
+    }
+
+    if (!ALLOWED_PRIORITIES.has(priorityRaw)) {
+      throw new AppError(400, "Please select a valid priority level.");
+    }
+
+    if (!ALLOWED_SERVICE_TIMES.has(serviceTimeRaw)) {
+      throw new AppError(400, "Please select a valid service time.");
+    }
+
+    const latCheck = parseOptionalCoordinate(req.body?.latitude, -90, 90);
+    const lngCheck = parseOptionalCoordinate(req.body?.longitude, -180, 180);
+    if (!latCheck.valid || !lngCheck.valid) {
+      throw new AppError(400, "Invalid location coordinates.");
+    }
+
+    if (!location && (latCheck.value === null || lngCheck.value === null)) {
+      throw new AppError(400, "Please provide a service location or use current location.");
+    }
+
+    if (req.file) {
+      const validated = validatePhotoFile(req.file);
+      savedPhotoMeta = await saveVehiclePhoto(validated);
+    }
+
+    const request = await getStore().createRequest(
+      req.user,
+      {
+        customerName,
+        phoneNumber,
+        vehicleType: vehicleTypeRaw,
+        vehicleBrand,
+        vehicleModel,
+        vehicleNumber,
+        problemType: problemTypeRaw,
+        problemDescription,
+        serviceTime: serviceTimeRaw,
+        priority: priorityRaw,
+        location:
+          location ||
+          `Lat: ${latCheck.value.toFixed(5)}, Lng: ${lngCheck.value.toFixed(5)}`,
+        latitude: latCheck.value,
+        longitude: lngCheck.value
+      },
+      savedPhotoMeta
     );
+
+    return res.status(201).json({
+      success: true,
+      message: "Request submitted successfully.",
+      request
+    });
+  } catch (error) {
+    if (savedPhotoMeta) {
+      await deleteVehiclePhoto(savedPhotoMeta);
+    }
+    return handleError(res, error, "Unable to create request.");
+  }
 };
 
-
-// CUSTOMER: Create a request
-const createRequest = (req, res) => {
-    try {
-        const {
-            customerName,
-            phoneNumber,
-            vehicleType,
-            vehicleBrand,
-            vehicleModel,
-            vehicleNumber,
-            problemType,
-            problemDescription,
-            serviceTime,
-            priority,
-            location,
-            latitude,
-            longitude
-        } = req.body;
-
-        if (
-            !customerName ||
-            !phoneNumber ||
-            !vehicleNumber ||
-            !problemDescription
-        ) {
-            return res.status(400).json({
-                success: false,
-                message: "Please fill all required fields."
-            });
-        }
-
-        if (!/^\d{10}$/.test(String(phoneNumber))) {
-            return res.status(400).json({
-                success: false,
-                message: "Invalid phone number."
-            });
-        }
-
-        const request = {
-            id: requestCounter++,
-
-            customerId: req.user.id,
-
-            customerName,
-            phoneNumber,
-
-            vehicleType,
-            vehicleBrand,
-            vehicleModel,
-            vehicleNumber,
-
-            problemType,
-            problemDescription,
-            serviceTime,
-            priority,
-
-            location,
-            latitude,
-            longitude,
-
-            status: "Pending",
-
-            assignedMechanicId: null,
-            assignedMechanicName: null,
-
-            createdAt: new Date(),
-            acceptedAt: null,
-            completedAt: null
-        };
-
-        requests.push(request);
-
-        return res.status(201).json({
-            success: true,
-            message: "Request submitted successfully.",
-            request
-        });
-
-    } catch (error) {
-        console.error("Create request error:", error);
-
-        return res.status(500).json({
-            success: false,
-            message: "Unable to create request."
-        });
-    }
-};
-
-
-// CUSTOMER / ADMIN / MECHANIC: Get permitted requests
-const getRequests = (req, res) => {
-    let result = [];
-
-    if (req.user.role === "admin") {
-        result = requests;
-    }
-
-    else if (req.user.role === "customer") {
-        result = requests.filter(
-            request => request.customerId === req.user.id
-        );
-    }
-
-    else if (req.user.role === "mechanic") {
-        const mechanic = findApprovedMechanicByUserId(req.user.id);
-
-        if (!mechanic) {
-            return res.status(403).json({
-                success: false,
-                message: "Approved mechanic account required."
-            });
-        }
-
-        result = requests.filter(
-            request =>
-                request.assignedMechanicId === mechanic.id
-        );
-    } else {
-        return res.status(403).json({
-            success: false,
-            message: "Access denied. Insufficient permissions."
-        });
-    }
-
+// CUSTOMER / ADMIN / MECHANIC: List permitted requests
+const getRequests = async (req, res) => {
+  try {
+    const pagination = parsePagination(req.query);
+    const status = cleanString(req.query?.status, 30);
+    const result = await getStore().listRequests(req.user, {
+      ...pagination,
+      status
+    });
     return res.json(result);
+  } catch (error) {
+    return handleError(res, error, "Unable to load requests.");
+  }
 };
 
+// CUSTOMER / ADMIN / MECHANIC: Get single permitted request
+const getRequestById = async (req, res) => {
+  try {
+    const id = parsePositiveInt(req.params.id);
+    if (!id) throw new AppError(400, "Invalid request ID.");
+    const request = await getStore().getRequestByIdForUser(req.user, id);
+    return res.json({ success: true, request });
+  } catch (error) {
+    return handleError(res, error, "Unable to load request.");
+  }
+};
 
-// ADMIN: Assign an approved mechanic
-const assignMechanic = (req, res) => {
+// CUSTOMER / ADMIN / MECHANIC: Serve protected vehicle photograph
+const getRequestPhoto = async (req, res) => {
+  try {
+    const id = parsePositiveInt(req.params.id);
+    if (!id) throw new AppError(400, "Invalid request ID.");
+    const photoRecord = await getStore().getRequestPhotoRecord(req.user, id);
+    const { buffer, mimeType } = await readVehiclePhoto(photoRecord);
+    res.setHeader("Content-Type", mimeType);
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Content-Disposition", "inline");
+    return res.send(buffer);
+  } catch (error) {
+    return handleError(res, error, "Unable to load vehicle photo.");
+  }
+};
+
+// ADMIN: Assign approved available mechanic (transactional)
+const assignMechanic = async (req, res) => {
+  try {
     const requestId = parsePositiveInt(req.params.id);
     const mechanicId = parsePositiveInt(req.body?.mechanicId);
 
     if (!requestId) {
-        return res.status(400).json({
-            success: false,
-            message: "Invalid request ID."
-        });
+      throw new AppError(400, "Invalid request ID.");
     }
-
     if (!mechanicId) {
-        return res.status(400).json({
-            success: false,
-            message: "Please select a valid mechanic."
-        });
+      throw new AppError(400, "Please select a valid mechanic.");
     }
 
-    const request = requests.find(
-        item => item.id === requestId
-    );
-
-    if (!request) {
-        return res.status(404).json({
-            success: false,
-            message: "Request not found."
-        });
-    }
-
-    if (request.status !== "Pending" || request.assignedMechanicId !== null) {
-        return res.status(409).json({
-            success: false,
-            message: `Only pending unassigned requests can be assigned (current status: ${request.status}).`
-        });
-    }
-
-    const mechanic = findApprovedMechanicById(mechanicId);
-
-    if (!mechanic || mechanic.status !== "Approved") {
-        return res.status(404).json({
-            success: false,
-            message: "Approved mechanic not found."
-        });
-    }
-
-    const mechanicUser = findUserById(mechanic.userId);
-    if (!mechanicUser || mechanicUser.role !== "mechanic") {
-        return res.status(409).json({
-            success: false,
-            message: "Selected mechanic account is not active."
-        });
-    }
-
-    if (mechanic.available === false || hasActiveJobForMechanic(mechanic.id)) {
-        return res.status(409).json({
-            success: false,
-            message: "Selected mechanic is currently unavailable."
-        });
-    }
-
-    request.status = "Assigned";
-    request.assignedMechanicId = mechanic.id;
-    request.assignedMechanicName = mechanic.fullName;
-    request.assignedMechanicWorkshop = mechanic.workshopName || "";
-    request.assignedMechanicSpecialization = mechanic.specialization || "";
-    request.assignedMechanicPhone = mechanic.phoneNumber || "";
-    request.assignedAt = new Date();
-    mechanic.available = false;
-
+    const request = await getStore().assignMechanic(requestId, mechanicId, req.user.id);
     return res.json({
-        success: true,
-        message: `Assigned ${mechanic.fullName} to Request #${request.id}.`,
-        request
+      success: true,
+      message: `Assigned ${request.assignedMechanicName} to Request #${request.id}.`,
+      request
     });
+  } catch (error) {
+    return handleError(res, error, "Unable to assign mechanic.");
+  }
 };
-
 
 // MECHANIC: Accept assigned job
-const acceptRequest = (req, res) => {
+const acceptRequest = async (req, res) => {
+  try {
     const id = parsePositiveInt(req.params.id);
-
-    if (!id) {
-        return res.status(400).json({
-            success: false,
-            message: "Invalid request ID."
-        });
-    }
-
-    const mechanic = findApprovedMechanicByUserId(req.user.id);
-
-    if (!mechanic) {
-        return res.status(403).json({
-            success: false,
-            message: "Approved mechanic account required."
-        });
-    }
-
-    const request = requests.find(
-        item => item.id === id
-    );
-
-    if (!request) {
-        return res.status(404).json({
-            success: false,
-            message: "Request not found."
-        });
-    }
-
-    if (request.assignedMechanicId !== mechanic.id) {
-        return res.status(403).json({
-            success: false,
-            message: "This request is not assigned to you."
-        });
-    }
-
-    if (request.status !== "Assigned") {
-        return res.status(409).json({
-            success: false,
-            message: "This request cannot be accepted."
-        });
-    }
-
-    request.status = "Accepted";
-    request.acceptedAt = new Date();
-
+    if (!id) throw new AppError(400, "Invalid request ID.");
+    const request = await getStore().acceptRequest(id, req.user);
     return res.json({
-        success: true,
-        message: "Job accepted successfully.",
-        request
+      success: true,
+      message: "Job accepted successfully.",
+      request
     });
+  } catch (error) {
+    return handleError(res, error, "Unable to accept request.");
+  }
 };
 
-
-// MECHANIC: Update job progress
-const updateStatus = (req, res) => {
+// MECHANIC: Decline assigned job (returns to Pending for admin reassignment)
+const declineRequest = async (req, res) => {
+  try {
     const id = parsePositiveInt(req.params.id);
-    const status = req.body?.status;
-
-    if (!id) {
-        return res.status(400).json({
-            success: false,
-            message: "Invalid request ID."
-        });
-    }
-
-    if (typeof status !== "string") {
-        return res.status(400).json({
-            success: false,
-            message: "A valid status value is required."
-        });
-    }
-
-    const mechanic = findApprovedMechanicByUserId(req.user.id);
-
-    if (!mechanic) {
-        return res.status(403).json({
-            success: false,
-            message: "Approved mechanic account required."
-        });
-    }
-
-    const request = requests.find(
-        item => item.id === id
-    );
-
-    if (!request) {
-        return res.status(404).json({
-            success: false,
-            message: "Request not found."
-        });
-    }
-
-    if (request.assignedMechanicId !== mechanic.id) {
-        return res.status(403).json({
-            success: false,
-            message: "This request is not assigned to you."
-        });
-    }
-
-    const allowedTransitions = {
-        Accepted: ["Repairing"],
-        Repairing: ["Completed"]
-    };
-
-    if (
-        !allowedTransitions[request.status] ||
-        !allowedTransitions[request.status].includes(status)
-    ) {
-        return res.status(400).json({
-            success: false,
-            message: "Invalid request status transition."
-        });
-    }
-
-    request.status = status;
-
-    if (status === "Completed") {
-        request.completedAt = new Date();
-        mechanic.totalJobs = (mechanic.totalJobs || 0) + 1;
-        mechanic.available = true;
-    }
-
-    if (status === "Repairing") {
-        mechanic.available = false;
-    }
-
+    if (!id) throw new AppError(400, "Invalid request ID.");
+    const reason = cleanString(req.body?.reason, 300) || null;
+    const request = await getStore().declineRequest(id, req.user, reason);
     return res.json({
-        success: true,
-        message: "Request status updated.",
-        request
+      success: true,
+      message: `Request #${request.id} declined and returned for admin reassignment.`,
+      request
     });
+  } catch (error) {
+    return handleError(res, error, "Unable to decline request.");
+  }
 };
 
+// MECHANIC: Update job status (Accepted -> Repairing -> Completed)
+const updateStatus = async (req, res) => {
+  try {
+    const id = parsePositiveInt(req.params.id);
+    if (!id) throw new AppError(400, "Invalid request ID.");
+    const status = cleanString(req.body?.status, 30);
+    if (!status) throw new AppError(400, "A valid status value is required.");
+
+    const request = await getStore().updateRequestStatus(id, req.user, status);
+    return res.json({
+      success: true,
+      message: `Request #${request.id} updated to ${status}.`,
+      request
+    });
+  } catch (error) {
+    return handleError(res, error, "Unable to update request status.");
+  }
+};
+
+// CUSTOMER / ADMIN: Cancel a request
+const cancelRequest = async (req, res) => {
+  try {
+    const id = parsePositiveInt(req.params.id);
+    if (!id) throw new AppError(400, "Invalid request ID.");
+    const reason = cleanString(req.body?.reason, 300) || null;
+    const request = await getStore().cancelRequest(id, req.user, reason);
+    return res.json({
+      success: true,
+      message: `Request #${request.id} cancelled.`,
+      request
+    });
+  } catch (error) {
+    return handleError(res, error, "Unable to cancel request.");
+  }
+};
 
 // ADMIN: Delete a request
-const deleteRequest = (req, res) => {
+const deleteRequest = async (req, res) => {
+  try {
     const id = parsePositiveInt(req.params.id);
-
-    if (!id) {
-        return res.status(400).json({
-            success: false,
-            message: "Invalid request ID."
-        });
+    if (!id) throw new AppError(400, "Invalid request ID.");
+    const { deleted, photo } = await getStore().deleteRequest(id, req.user.id);
+    if (photo) {
+      await deleteVehiclePhoto(photo);
     }
-
-    const index = requests.findIndex(
-        request => request.id === id
-    );
-
-    if (index === -1) {
-        return res.status(404).json({
-            success: false,
-            message: "Request not found."
-        });
-    }
-
-    const [removed] = requests.splice(index, 1);
-
-    // Release mechanic availability if their active job was removed
-    if (
-        removed.assignedMechanicId &&
-        ACTIVE_JOB_STATUSES.has(removed.status) &&
-        !hasActiveJobForMechanic(removed.assignedMechanicId)
-    ) {
-        const mechanic = findApprovedMechanicById(removed.assignedMechanicId);
-        if (mechanic) {
-            mechanic.available = true;
-        }
-    }
-
     return res.json({
-        success: true,
-        message: `Request #${removed.id} deleted successfully.`
+      success: true,
+      message: `Request #${deleted.id} deleted successfully.`
     });
+  } catch (error) {
+    return handleError(res, error, "Unable to delete request.");
+  }
 };
 
-
 module.exports = {
-    createRequest,
-    getRequests,
-    assignMechanic,
-    acceptRequest,
-    updateStatus,
-    deleteRequest
+  createRequest,
+  getRequests,
+  getRequestById,
+  getRequestPhoto,
+  assignMechanic,
+  acceptRequest,
+  declineRequest,
+  updateStatus,
+  cancelRequest,
+  deleteRequest
 };

@@ -1,0 +1,238 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  customer
+  mechanic
+  admin
+}
+
+enum ApplicationStatus {
+  Pending
+  Approved
+  Rejected
+}
+
+enum RequestPriority {
+  Normal
+  Urgent
+  Emergency
+}
+
+enum RequestStatus {
+  Pending
+  Assigned
+  Accepted
+  Repairing
+  Completed
+  Cancelled
+}
+
+model User {
+  id                   Int                   @id @default(autoincrement())
+  name                 String
+  email                String                @unique
+  phone                String
+  passwordHash         String
+  role                 Role                  @default(customer)
+  createdAt            DateTime              @default(now())
+  updatedAt            DateTime              @updatedAt
+
+  mechanicApplication  MechanicApplication?  @relation("ApplicantUser")
+  reviewedApplications MechanicApplication[] @relation("ReviewerUser")
+  mechanicProfile      MechanicProfile?
+  customerRequests     ServiceRequest[]      @relation("CustomerRequests")
+  assignmentEvents     AssignmentHistory[]   @relation("ActorEvents")
+  directoryEntries     DirectoryEntry[]      @relation("DirectoryCreator")
+
+  @@index([role])
+  @@map("users")
+}
+
+model MechanicApplication {
+  id              Int               @id @default(autoincrement())
+  userId          Int               @unique
+  fullName        String
+  phoneNumber     String
+  email           String
+  workshopName    String
+  experience      Int
+  specialization  String
+  address         String
+  latitude        Float?
+  longitude       Float?
+  status          ApplicationStatus @default(Pending)
+  rejectionReason String?
+  reviewedById    Int?
+  reviewedAt      DateTime?
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+
+  user            User              @relation("ApplicantUser", fields: [userId], references: [id], onDelete: Cascade)
+  reviewedBy      User?             @relation("ReviewerUser", fields: [reviewedById], references: [id], onDelete: SetNull)
+  mechanicProfile MechanicProfile?
+
+  @@index([status, createdAt])
+  @@map("mechanic_applications")
+}
+
+model MechanicProfile {
+  id             Int                 @id @default(autoincrement())
+  userId         Int                 @unique
+  applicationId  Int                 @unique
+  fullName       String
+  phoneNumber    String
+  email          String
+  workshopName   String
+  experience     Int
+  specialization String
+  address        String
+  latitude       Float?
+  longitude      Float?
+  available      Boolean             @default(true)
+  totalJobs      Int                 @default(0)
+  createdAt      DateTime            @default(now())
+  updatedAt      DateTime            @updatedAt
+
+  user              User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  application       MechanicApplication @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  assignedRequests  ServiceRequest[]    @relation("AssignedMechanic")
+  assignmentHistory AssignmentHistory[]
+
+  @@index([available])
+  @@map("mechanic_profiles")
+}
+
+model ServiceCategory {
+  id          Int              @id @default(autoincrement())
+  name        String           @unique
+  slug        String           @unique
+  description String           @default("")
+  active      Boolean          @default(true)
+  sortOrder   Int              @default(0)
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+
+  requests    ServiceRequest[]
+
+  @@index([active, sortOrder])
+  @@map("service_categories")
+}
+
+model ServiceRequest {
+  id                             Int                 @id @default(autoincrement())
+  customerId                     Int
+  serviceCategoryId              Int?
+  customerName                   String
+  phoneNumber                    String
+  vehicleType                    String              @default("Car")
+  vehicleBrand                   String              @default("")
+  vehicleModel                   String              @default("")
+  vehicleNumber                  String
+  problemType                    String              @default("Puncture Repair")
+  problemDescription             String
+  serviceTime                    String              @default("Immediately")
+  priority                       RequestPriority     @default(Normal)
+  location                       String              @default("")
+  latitude                       Float?
+  longitude                      Float?
+  status                         RequestStatus       @default(Pending)
+  assignedMechanicId             Int?
+  assignedMechanicName           String?
+  assignedMechanicWorkshop       String?
+  assignedMechanicSpecialization String?
+  assignedMechanicPhone          String?
+  cancellationReason             String?
+  cancelledByRole                String?
+  cancelledAt                    DateTime?
+  lastDeclinedReason             String?
+  lastDeclinedAt                 DateTime?
+  assignedAt                     DateTime?
+  acceptedAt                     DateTime?
+  repairStartedAt                DateTime?
+  completedAt                    DateTime?
+  createdAt                      DateTime            @default(now())
+  updatedAt                      DateTime            @updatedAt
+
+  customer         User                @relation("CustomerRequests", fields: [customerId], references: [id], onDelete: Restrict)
+  serviceCategory  ServiceCategory?    @relation(fields: [serviceCategoryId], references: [id], onDelete: SetNull)
+  assignedMechanic MechanicProfile?    @relation("AssignedMechanic", fields: [assignedMechanicId], references: [id], onDelete: SetNull)
+  photo            RequestPhoto?
+  history          AssignmentHistory[]
+
+  @@index([customerId, createdAt])
+  @@index([assignedMechanicId, status])
+  @@index([status, createdAt])
+  @@map("service_requests")
+}
+
+model RequestPhoto {
+  id              Int            @id @default(autoincrement())
+  requestId       Int            @unique
+  storageProvider String
+  storageKey      String         @unique
+  originalName    String
+  mimeType        String
+  sizeBytes       Int
+  createdAt       DateTime       @default(now())
+
+  request         ServiceRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+
+  @@map("request_photos")
+}
+
+model AssignmentHistory {
+  id          Int              @id @default(autoincrement())
+  requestId   Int
+  mechanicId  Int?
+  actorUserId Int?
+  event       String
+  reason      String?
+  createdAt   DateTime         @default(now())
+
+  request     ServiceRequest   @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  mechanic    MechanicProfile? @relation(fields: [mechanicId], references: [id], onDelete: SetNull)
+  actorUser   User?            @relation("ActorEvents", fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@index([requestId, createdAt])
+  @@index([mechanicId, createdAt])
+  @@map("assignment_history")
+}
+
+model RevokedToken {
+  id        Int      @id @default(autoincrement())
+  jti       String   @unique
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([expiresAt])
+  @@map("revoked_tokens")
+}
+
+model DirectoryEntry {
+  id          Int      @id @default(autoincrement())
+  name        String
+  category    String
+  address     String
+  phone       String   @default("")
+  latitude    Float?
+  longitude   Float?
+  hours       String   @default("")
+  description String   @default("")
+  isDemo      Boolean  @default(false)
+  active      Boolean  @default(true)
+  createdById Int?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  createdBy   User?    @relation("DirectoryCreator", fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([category, active])
+  @@map("directory_entries")
+}

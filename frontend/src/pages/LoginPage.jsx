@@ -15,7 +15,7 @@ function LoginPage() {
     const [error, setError] = useState(
         location.state?.authError || authMessage || ""
     );
-    const [info, setInfo] = useState("");
+    const [info, setInfo] = useState(location.state?.infoMessage || "");
 
     const [canSetupAdmin, setCanSetupAdmin] = useState(false);
     const [showSetupAdmin, setShowSetupAdmin] = useState(false);

@@ -1,352 +1,175 @@
-// Temporary in-memory storage.
-// We will replace this with a persistent database later.
+const { getStore } = require("../db");
+const {
+  ALLOWED_SPECIALIZATIONS
+} = require("../db/constants");
+const {
+  cleanString,
+  normalizeEmail,
+  isValidEmail,
+  isValidPhone,
+  parsePositiveInt,
+  parseOptionalCoordinate,
+  parsePagination,
+  AppError
+} = require("../utils/validation");
 
-const { findUserById } = require("../data/users");
+const handleError = (res, error, fallbackMessage) => {
+  if (error instanceof AppError) {
+    return res.status(error.status).json({
+      success: false,
+      message: error.message
+    });
+  }
+  console.error(fallbackMessage, error);
+  return res.status(500).json({
+    success: false,
+    message: fallbackMessage
+  });
+};
 
-let mechanicApplications = [];
-
-let approvedMechanics = [];
-
-let mechanicCounter = 1;
-
-
-// Apply to become a mechanic
-
-const applyMechanic = (req, res) => {
-    try {
-        // 1. Get authenticated user information
-        const userId = req.user?.id;
-
-        if (!userId) {
-            return res.status(401).json({
-                success: false,
-                message: "Authentication required."
-            });
-        }
-
-        if (req.user.role !== "customer") {
-            return res.status(403).json({
-                success: false,
-                message: "Only customer accounts can apply to become a mechanic."
-            });
-        }
-
-        // 2. Get application details
-        const {
-            fullName,
-            phoneNumber,
-            email,
-            workshopName,
-            experience,
-            specialization,
-            address,
-            latitude,
-            longitude
-        } = req.body;
-
-        // 3. Check required fields
-        if (
-            !fullName ||
-            !phoneNumber ||
-            !email ||
-            !workshopName ||
-            experience === undefined ||
-            experience === null ||
-            !specialization ||
-            !address
-        ) {
-            return res.status(400).json({
-                success: false,
-                message: "Please provide all required fields."
-            });
-        }
-
-        // 4. Prevent duplicate applications
-        const existingApplication = mechanicApplications.find(
-            application => application.userId === userId
-        );
-
-        if (existingApplication) {
-            return res.status(409).json({
-                success: false,
-                message: `You have already submitted an application (current status: ${existingApplication.status}).`
-            });
-        }
-
-        // 5. Validate experience
-        const experienceValue = Number(experience);
-
-        if (
-            !Number.isInteger(experienceValue) ||
-            experienceValue < 0
-        ) {
-            return res.status(400).json({
-                success: false,
-                message: "Experience must be a non-negative whole number."
-            });
-        }
-
-        // 6. Validate phone
-        const normalizedPhone = String(phoneNumber).trim();
-        if (!/^\d{10}$/.test(normalizedPhone)) {
-            return res.status(400).json({
-                success: false,
-                message: "Phone number must contain 10 digits."
-            });
-        }
-
-        // 7. Validate email
-        const normalizedEmail = String(email).trim().toLowerCase();
-
-        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
-            return res.status(400).json({
-                success: false,
-                message: "Please provide a valid email address."
-            });
-        }
-
-        // 8. Create mechanic application
-        const mechanic = {
-            id: mechanicCounter++,
-            userId,
-
-            fullName: String(fullName).trim(),
-            phoneNumber: normalizedPhone,
-            email: normalizedEmail,
-            workshopName: String(workshopName).trim(),
-            experience: experienceValue,
-            specialization: String(specialization).trim(),
-            address: String(address).trim(),
-
-            latitude: latitude ?? null,
-            longitude: longitude ?? null,
-
-            status: "Pending",
-            rating: 0,
-            totalJobs: 0,
-            available: true,
-            joinedAt: new Date()
-        };
-
-        // 9. Store application
-        mechanicApplications.push(mechanic);
-
-        // 10. Send response
-        return res.status(201).json({
-            success: true,
-            message: "Application submitted successfully.",
-            mechanic
-        });
-
-    } catch (error) {
-        console.error("Mechanic application error:", error);
-
-        return res.status(500).json({
-            success: false,
-            message: "Unable to submit application."
-        });
+// CUSTOMER: Apply to become a mechanic
+const applyMechanic = async (req, res) => {
+  try {
+    if (!req.user?.id) {
+      throw new AppError(401, "Authentication required.");
     }
-};
+    if (req.user.role !== "customer") {
+      throw new AppError(403, "Only customer accounts can apply to become a mechanic.");
+    }
 
+    const fullName = cleanString(req.body?.fullName, 120);
+    const phoneNumber = cleanString(req.body?.phoneNumber, 20);
+    const email = normalizeEmail(req.body?.email);
+    const workshopName = cleanString(req.body?.workshopName, 160);
+    const specialization = cleanString(req.body?.specialization, 80);
+    const address = cleanString(req.body?.address, 400);
+    const rawExperience = req.body?.experience;
 
+    if (
+      !fullName ||
+      !phoneNumber ||
+      !email ||
+      !workshopName ||
+      rawExperience === undefined ||
+      rawExperience === null ||
+      rawExperience === "" ||
+      !specialization ||
+      !address
+    ) {
+      throw new AppError(400, "Please provide all required fields.");
+    }
 
-// Get all mechanic applications
-const getMechanicApplications = (req, res) => {
-  res.status(200).json(mechanicApplications);
-};
+    if (!isValidPhone(phoneNumber)) {
+      throw new AppError(400, "Phone number must contain 10 digits.");
+    }
 
+    if (!isValidEmail(email)) {
+      throw new AppError(400, "Please provide a valid email address.");
+    }
 
-// Get approved mechanics
-const getApprovedMechanics = (req, res) => {
-    const activeApproved = approvedMechanics.filter((mechanic) => {
-        if (mechanic.status !== "Approved") return false;
-        const user = findUserById(mechanic.userId);
-        return Boolean(user && user.role === "mechanic");
+    const experienceValue = Number(rawExperience);
+    if (!Number.isInteger(experienceValue) || experienceValue < 0 || experienceValue > 70) {
+      throw new AppError(400, "Experience must be a whole number between 0 and 70.");
+    }
+
+    if (!ALLOWED_SPECIALIZATIONS.has(specialization)) {
+      throw new AppError(400, "Please select a valid specialization.");
+    }
+
+    const latCheck = parseOptionalCoordinate(req.body?.latitude, -90, 90);
+    const lngCheck = parseOptionalCoordinate(req.body?.longitude, -180, 180);
+    if (!latCheck.valid || !lngCheck.valid) {
+      throw new AppError(400, "Invalid workshop coordinates.");
+    }
+
+    const mechanic = await getStore().applyMechanic(req.user, {
+      fullName,
+      phoneNumber,
+      email,
+      workshopName,
+      experience: experienceValue,
+      specialization,
+      address,
+      latitude: latCheck.value,
+      longitude: lngCheck.value
     });
 
-    res.json(activeApproved);
-};
-
-
-// Approve a mechanic
-const approveMechanic = (req, res) => {
-
-    const id = Number(req.params.id);
-
-    if (!Number.isInteger(id) || id <= 0) {
-        return res.status(400).json({
-            success: false,
-            message: "Invalid mechanic application ID."
-        });
-    }
-
-
-    const mechanic =
-        mechanicApplications.find(
-            m => m.id === id
-        );
-
-
-    if (!mechanic) {
-
-        return res.status(404).json({
-
-            success: false,
-
-            message: "Mechanic not found"
-
-        });
-
-    }
-
-    if (mechanic.status !== "Pending") {
-        return res.status(409).json({
-            success: false,
-            message: `Cannot approve this application because its status is ${mechanic.status}.`
-        });
-    }
-
-
-    const user = findUserById(mechanic.userId);
-
-    if (!user) {
-        return res.status(404).json({
-            success: false,
-            message: "Associated user account not found."
-        });
-    }
-
-    if (user.role === "admin") {
-        return res.status(409).json({
-            success: false,
-            message: "Cannot change an admin account role to mechanic."
-        });
-    }
-
-    mechanic.status = "Approved";
-    mechanic.reviewedAt = new Date();
-    mechanic.reviewedBy = req.user.id;
-
-    // Promote the linked user account to mechanic
-    user.role = "mechanic";
-
-    // Prevent duplicate entries
-    const alreadyApproved =
-        approvedMechanics.some(
-            m => m.id === mechanic.id
-        );
-
-    if (!alreadyApproved) {
-        approvedMechanics.push(mechanic);
-    }
-
-    res.json({
-        success: true,
-        message: "Mechanic approved successfully. Account role updated to mechanic.",
-        mechanic
+    return res.status(201).json({
+      success: true,
+      message: "Application submitted successfully.",
+      mechanic
     });
-
+  } catch (error) {
+    return handleError(res, error, "Unable to submit application.");
+  }
 };
 
-
-// Reject a mechanic
-const rejectMechanic = (req, res) => {
-
-    const id = Number(req.params.id);
-
-    if (!Number.isInteger(id) || id <= 0) {
-        return res.status(400).json({
-            success: false,
-            message: "Invalid mechanic application ID."
-        });
-    }
-
-
-    const mechanic =
-        mechanicApplications.find(
-            m => m.id === id
-        );
-
-
-    if (!mechanic) {
-
-        return res.status(404).json({
-
-            success: false,
-
-            message: "Mechanic Not Found"
-
-        });
-
-    }
-
-    if (mechanic.status !== "Pending") {
-        return res.status(409).json({
-            success: false,
-            message: `Cannot reject this application because its status is ${mechanic.status}.`
-        });
-    }
-
-
-    mechanic.status = "Rejected";
-    mechanic.reviewedAt = new Date();
-    mechanic.reviewedBy = req.user.id;
-
-    const approvedIndex = approvedMechanics.findIndex(
-        m => m.id === mechanic.id
-    );
-
-    if (approvedIndex !== -1) {
-        approvedMechanics.splice(approvedIndex, 1);
-    }
-
-    // Ensure rejected mechanic does not retain mechanic role
-    const user = findUserById(mechanic.userId);
-    if (user && user.role === "mechanic") {
-        user.role = "customer";
-    }
-
-    res.json({
-        success: true,
-        message: "Mechanic application rejected.",
-        mechanic
+// ADMIN: Get mechanic applications
+const getMechanicApplications = async (req, res) => {
+  try {
+    const pagination = parsePagination(req.query);
+    const status = cleanString(req.query?.status, 30);
+    const result = await getStore().listMechanicApplications({
+      ...pagination,
+      status
     });
-
+    return res.status(200).json(result);
+  } catch (error) {
+    return handleError(res, error, "Unable to load mechanic applications.");
+  }
 };
 
-// Find an approved mechanic using mechanic ID
-const findApprovedMechanicById = (id) => {
-    return approvedMechanics.find(
-        mechanic =>
-            mechanic.id === Number(id) &&
-            mechanic.status === "Approved"
-    );
+// ADMIN: Get approved mechanics with live availability
+const getApprovedMechanics = async (req, res) => {
+  try {
+    const mechanics = await getStore().listApprovedMechanics();
+    return res.status(200).json(mechanics);
+  } catch (error) {
+    return handleError(res, error, "Unable to load approved mechanics.");
+  }
 };
 
-// Find the approved mechanic account belonging to a user
-const findApprovedMechanicByUserId = (userId) => {
-    return approvedMechanics.find(
-        mechanic =>
-            mechanic.userId === Number(userId) &&
-            mechanic.status === "Approved"
-    );
+// ADMIN: Approve mechanic application
+const approveMechanic = async (req, res) => {
+  try {
+    const id = parsePositiveInt(req.params.id);
+    if (!id) {
+      throw new AppError(400, "Invalid mechanic application ID.");
+    }
+    const mechanic = await getStore().approveMechanic(id, req.user.id);
+    return res.json({
+      success: true,
+      message: "Mechanic approved successfully. Account role updated to mechanic.",
+      mechanic
+    });
+  } catch (error) {
+    return handleError(res, error, "Unable to approve mechanic application.");
+  }
 };
 
-// Find the mechanic application belonging to a user (any status)
-const findMechanicApplicationByUserId = (userId) => {
-    return mechanicApplications.find(
-        mechanic => mechanic.userId === Number(userId)
-    ) || null;
+// ADMIN: Reject mechanic application
+const rejectMechanic = async (req, res) => {
+  try {
+    const id = parsePositiveInt(req.params.id);
+    if (!id) {
+      throw new AppError(400, "Invalid mechanic application ID.");
+    }
+    const reason = cleanString(req.body?.reason, 300) || null;
+    const mechanic = await getStore().rejectMechanic(id, req.user.id, reason);
+    return res.json({
+      success: true,
+      message: "Mechanic application rejected.",
+      mechanic
+    });
+  } catch (error) {
+    return handleError(res, error, "Unable to reject mechanic application.");
+  }
 };
-
 
 module.exports = {
-    applyMechanic,
-    getMechanicApplications,
-    getApprovedMechanics,
-    approveMechanic,
-    rejectMechanic,
-    findApprovedMechanicById,
-    findApprovedMechanicByUserId,
-    findMechanicApplicationByUserId
+  applyMechanic,
+  getMechanicApplications,
+  getApprovedMechanics,
+  approveMechanic,
+  rejectMechanic
 };

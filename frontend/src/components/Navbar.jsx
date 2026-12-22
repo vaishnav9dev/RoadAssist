@@ -39,6 +39,7 @@ function Navbar() {
 
         {isAuthenticated && user?.role === "customer" && (
           <>
+            <Link to="/nearby">Nearby Services</Link>
             <Link to="/request">Request Assistance</Link>
             <Link className="mechanic-btn" to="/become-mechanic">
               Become a Mechanic

@@ -9,11 +9,21 @@
     "dev": "npm run build --workspace=frontend && node backend/server.js",
     "build": "npm run build --workspace=frontend",
     "start": "node backend/server.js",
-    "lint": "npm run lint --workspace=frontend"
+    "lint": "npm run lint --workspace=frontend",
+    "test": "node --test backend/tests/mvp.test.js",
+    "prisma:generate": "prisma generate --schema=backend/prisma/schema.prisma",
+    "prisma:migrate": "prisma migrate deploy --schema=backend/prisma/schema.prisma",
+    "prisma:migrate:dev": "prisma migrate dev --schema=backend/prisma/schema.prisma",
+    "prisma:seed": "node backend/prisma/seed.js"
   },
   "dependencies": {
+    "@prisma/client": "6.6.0",
     "bcryptjs": "^3.0.3",
+    "cookie-parser": "^1.4.7",
+    "express-rate-limit": "^8.7.6",
+    "helmet": "^9.0.0",
     "jsonwebtoken": "^9.0.3",
-    "nodemailer": "^9.0.3"
+    "multer": "^2.5.0",
+    "prisma": "6.6.0"
   }
 }
