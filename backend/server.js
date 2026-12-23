@@ -18,8 +18,14 @@ const {
   verifyCsrfForCookieAuth,
   isCrossSiteEmbedEnabled
 } = require("./middleware/authMiddleware");
-const { isLocalStorageAllowedInEnv } = require("./services/storageService");
-const { sendPasswordResetEmail } = require("./services/emailService");
+const {
+  isLocalStorageAllowedInEnv,
+  isPhotoUploadEnabled
+} = require("./services/storageService");
+const {
+  sendPasswordResetEmail,
+  getEmailConfig
+} = require("./services/emailService");
 const { logServerError } = require("./utils/logger");
 const {
   cleanString,
@@ -694,11 +700,28 @@ const createApp = ({ disableRateLimit = false, dbStartupError = null } = {}) => 
     }
   });
 
+  // Non-sensitive runtime capability flags for the UI (booleans only, never exposes secrets)
+  app.get("/public-config", (_req, res) => {
+    return res.json({
+      success: true,
+      photoUploadsEnabled: isPhotoUploadEnabled().enabled,
+      passwordResetEnabled: getEmailConfig().configured,
+      publicBeta: true
+    });
+  });
+
   // Password recovery: request reset link (always returns identical generic response)
   app.post("/auth/forgot-password", passwordResetLimiter, async (req, res) => {
-    const genericResponse = {
+    const genericSentResponse = {
       success: true,
+      emailDeliveryAvailable: true,
       message: "If an account exists for that email address, a password reset link has been sent."
+    };
+    const genericUnavailableResponse = {
+      success: true,
+      emailDeliveryAvailable: false,
+      message:
+        "Email-based password recovery is temporarily unavailable during the beta. Please contact the beta administrator if you need help accessing your account."
     };
 
     try {
@@ -710,10 +733,19 @@ const createApp = ({ disableRateLimit = false, dbStartupError = null } = {}) => 
         });
       }
 
+      const emailConfig = getEmailConfig();
+      if (!emailConfig.configured) {
+        console.warn("Password reset email skipped:", {
+          provider: "resend",
+          reason: emailConfig.reason
+        });
+        return res.status(200).json(genericUnavailableResponse);
+      }
+
       const store = getStore();
       const user = await store.findUserByEmail(email);
       if (!user) {
-        return res.status(200).json(genericResponse);
+        return res.status(200).json(genericSentResponse);
       }
 
       const rawToken = crypto.randomBytes(32).toString("hex");
@@ -733,10 +765,10 @@ const createApp = ({ disableRateLimit = false, dbStartupError = null } = {}) => 
         await store.invalidatePasswordResetToken(tokenHash);
       }
 
-      return res.status(200).json(genericResponse);
+      return res.status(200).json(genericSentResponse);
     } catch (error) {
       logServerError("Forgot password error:", error);
-      return res.status(200).json(genericResponse);
+      return res.status(200).json(genericSentResponse);
     }
   });
 

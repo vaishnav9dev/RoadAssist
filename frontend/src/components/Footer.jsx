@@ -39,7 +39,7 @@ function Footer() {
 
         <div className="ra-footer-bottom">
           <span>© 2026 RoadAssist. All rights reserved.</span>
-          <span>Manual administrator dispatch connects drivers with verified local mechanics.</span>
+          <span>Public Beta — early release for feedback and testing. Some features and local listings may be limited.</span>
         </div>
       </div>
     </footer>

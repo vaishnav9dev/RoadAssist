@@ -125,6 +125,7 @@ function Navbar() {
         <Link to="/" className="ra-brand">
           <IconBrandMark size={28} className="ra-brand-mark" />
           <span>RoadAssist</span>
+          <span className="ra-beta-tag">Public Beta</span>
         </Link>
 
         <nav className="ra-nav-links" aria-label="Primary navigation">

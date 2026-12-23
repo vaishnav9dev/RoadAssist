@@ -242,7 +242,51 @@ const assertS3Configured = () => {
   }
 };
 
+const isPhotoUploadEnabled = () => {
+  const isProduction = process.env.NODE_ENV === "production";
+  let provider;
+  try {
+    provider = getStorageProvider();
+  } catch {
+    return { enabled: false, reason: "unsupported_provider" };
+  }
+
+  if (provider === "supabase") {
+    try {
+      getSupabaseStorageConfig();
+      return { enabled: true, reason: null };
+    } catch {
+      return { enabled: false, reason: "supabase_not_configured" };
+    }
+  }
+
+  if (provider === "s3") {
+    return { enabled: false, reason: "s3_not_enabled" };
+  }
+
+  if (provider === "local") {
+    if (isProduction) {
+      return { enabled: false, reason: "local_disabled_in_production" };
+    }
+    return { enabled: true, reason: null };
+  }
+
+  return { enabled: false, reason: "unsupported_provider" };
+};
+
+const assertPhotoUploadEnabled = () => {
+  const status = isPhotoUploadEnabled();
+  if (!status.enabled) {
+    throw new AppError(
+      503,
+      "Vehicle photo uploads are temporarily unavailable during beta."
+    );
+  }
+  return status;
+};
+
 const saveVehiclePhoto = async (validatedFile) => {
+  assertPhotoUploadEnabled();
   const provider = getStorageProvider();
   const storageKey = assertSafeStorageKey(`${crypto.randomUUID()}${validatedFile.extension}`);
 
@@ -434,8 +478,10 @@ const isLocalStorageAllowedInEnv = () => {
     provider,
     persistentNotice:
       isProduction && provider === "local"
-        ? "Local photo storage is ephemeral on most cloud platforms; configure Supabase Storage (STORAGE_PROVIDER=supabase) for durable production uploads."
-        : null
+        ? "Vehicle photo uploads are disabled in production because STORAGE_PROVIDER is set to local. Configure Supabase Storage (STORAGE_PROVIDER=supabase) to enable durable uploads."
+        : isProduction && provider === "supabase" && !isPhotoUploadEnabled().enabled
+          ? "Vehicle photo uploads are disabled in production until Supabase Storage credentials are configured."
+          : null
   };
 };
 
@@ -448,6 +494,8 @@ module.exports = {
   deleteVehiclePhoto,
   getStorageProvider,
   getSupabaseStorageConfig,
+  isPhotoUploadEnabled,
+  assertPhotoUploadEnabled,
   isLocalStorageAllowedInEnv,
   setSupabaseClientFactoryForTests
 };

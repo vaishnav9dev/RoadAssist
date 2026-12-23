@@ -9,7 +9,8 @@ const {
   validatePhotoFile,
   saveVehiclePhoto,
   readVehiclePhoto,
-  deleteVehiclePhoto
+  deleteVehiclePhoto,
+  assertPhotoUploadEnabled
 } = require("../services/storageService");
 const {
   cleanString,
@@ -86,6 +87,7 @@ const createRequest = async (req, res) => {
     }
 
     if (req.file) {
+      assertPhotoUploadEnabled();
       const validated = validatePhotoFile(req.file);
       savedPhotoMeta = await saveVehiclePhoto(validated);
     }

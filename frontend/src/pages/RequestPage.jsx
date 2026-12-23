@@ -47,9 +47,11 @@ function RequestPage() {
   const [error, setError] = useState("");
   const [info, setInfo] = useState("");
 
+  const [photoUploadsEnabled, setPhotoUploadsEnabled] = useState(false);
+
   useEffect(() => {
     let active = true;
-    const loadServices = async () => {
+    const loadInitial = async () => {
       try {
         const data = await apiRequest("/services");
         if (active && Array.isArray(data) && data.length > 0) {
@@ -58,8 +60,18 @@ function RequestPage() {
       } catch {
         // Keep core fallback list if services endpoint fails briefly.
       }
+      try {
+        const config = await apiRequest("/public-config");
+        if (active) {
+          setPhotoUploadsEnabled(Boolean(config?.photoUploadsEnabled));
+        }
+      } catch {
+        if (active) {
+          setPhotoUploadsEnabled(false);
+        }
+      }
     };
-    loadServices();
+    loadInitial();
     return () => {
       active = false;
     };
@@ -164,7 +176,7 @@ function RequestPage() {
       setLoading(true);
 
       let response;
-      if (vehiclePhoto) {
+      if (photoUploadsEnabled && vehiclePhoto) {
         const formData = new FormData();
         formData.append("customerName", trimmedName);
         formData.append("phoneNumber", trimmedPhone);
@@ -367,7 +379,11 @@ function RequestPage() {
             <section className="ra-form-card">
               <div className="ra-form-card-head">
                 <h2>Issue &amp; Urgency</h2>
-                <p>Describe what happened and attach an optional photo.</p>
+                <p>
+                  {photoUploadsEnabled
+                    ? "Describe what happened and attach an optional photo."
+                    : "Describe what happened to help the mechanic prepare."}
+                </p>
               </div>
               <div className="ra-form-grid-2">
                 <div className="ra-field">
@@ -448,11 +464,14 @@ function RequestPage() {
                     type="file"
                     accept="image/jpeg,image/png,image/webp"
                     onChange={handlePhotoChange}
+                    disabled={!photoUploadsEnabled}
                   />
                   <span className="ra-file-meta">
-                    {vehiclePhoto
-                      ? `Selected: ${vehiclePhoto.name} (${Math.round(vehiclePhoto.size / 1024)} KB)`
-                      : "JPEG, PNG, or WebP — max 5 MB"}
+                    {!photoUploadsEnabled
+                      ? "Photo uploads are temporarily unavailable during beta. Please describe the issue above instead."
+                      : vehiclePhoto
+                        ? `Selected: ${vehiclePhoto.name} (${Math.round(vehiclePhoto.size / 1024)} KB)`
+                        : "JPEG, PNG, or WebP — max 5 MB"}
                   </span>
                 </div>
               </div>

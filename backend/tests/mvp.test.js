@@ -1632,7 +1632,7 @@ test("Supabase Storage adapter handles private upload, authorized read, delete, 
         sizeBytes: MINIMAL_VALID_PNG.length,
         originalName: "test.png"
       }),
-      (err) => err.status === 503 && /not configured/i.test(err.message)
+      (err) => err.status === 503 && /temporarily unavailable during beta/i.test(err.message)
     );
 
     process.env.SUPABASE_URL = "http://insecure.example.com";
@@ -1987,23 +1987,36 @@ test("Password recovery uses SHA-256 tokens, atomic single-use reset, tokenVersi
     assert.ok(latestToken.usedAt !== null, "Undelivered token must be invalidated");
     assert.ok(!JSON.stringify(logged).includes(fakeApiKey));
 
-    // Missing email configuration still returns generic 200 and invalidates token
+    // Missing email configuration returns identical honest unavailable 200 without creating tokens
     delete process.env.RESEND_API_KEY;
+    const tokenCountBeforeUncfg = store._inspectPasswordResetTokensForTests().length;
     const origWarn = console.warn;
     const warnings = [];
     console.warn = (...args) => warnings.push(args);
     try {
-      const uncfgRes = await api(baseUrl, "/auth/forgot-password", {
+      const uncfgExisting = await api(baseUrl, "/auth/forgot-password", {
         method: "POST",
         body: { email: "reset-user@example.com" }
       });
-      assert.equal(uncfgRes.status, 200);
-      assert.deepEqual(uncfgRes.data, forgotMissing.data);
+      const uncfgMissing = await api(baseUrl, "/auth/forgot-password", {
+        method: "POST",
+        body: { email: "nobody-uncfg@example.com" }
+      });
+      assert.equal(uncfgExisting.status, 200);
+      assert.equal(uncfgMissing.status, 200);
+      assert.deepEqual(uncfgExisting.data, uncfgMissing.data);
+      assert.equal(uncfgExisting.data.emailDeliveryAvailable, false);
+      assert.match(uncfgExisting.data.message, /temporarily unavailable during the beta/i);
+      assert.ok(!/has been sent/i.test(uncfgExisting.data.message));
     } finally {
       console.warn = origWarn;
     }
-    assert.ok(store._inspectPasswordResetTokensForTests().at(-1).usedAt !== null);
-    assert.ok(warnings.length >= 1);
+    assert.equal(
+      store._inspectPasswordResetTokensForTests().length,
+      tokenCountBeforeUncfg,
+      "Must not create reset tokens when email delivery is unconfigured"
+    );
+    assert.ok(warnings.length >= 2);
 
     // Rate limiting works when enabled
     const limitedApp = createApp({ disableRateLimit: false });
@@ -2344,5 +2357,150 @@ test("Milestone 3 Task 3 hardening: HS256-only JWTs, cookie/CSRF/CSP/frameguard 
     }
   } finally {
     restoreEnv();
+  }
+});
+
+test("Public Beta Task 1: /public-config flags, production photo upload 503 guard (no local fallback), and dev local upload compatibility", async () => {
+  const { saveVehiclePhoto, isPhotoUploadEnabled } = require("../services/storageService");
+  const prevProvider = process.env.STORAGE_PROVIDER;
+  const prevSupaUrl = process.env.SUPABASE_URL;
+  const prevSupaKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const prevResendKey = process.env.RESEND_API_KEY;
+  const prevFrom = process.env.EMAIL_FROM;
+  const prevBase = process.env.APP_BASE_URL;
+
+  const restoreBetaEnv = () => {
+    if (prevProvider === undefined) delete process.env.STORAGE_PROVIDER;
+    else process.env.STORAGE_PROVIDER = prevProvider;
+    if (prevSupaUrl === undefined) delete process.env.SUPABASE_URL;
+    else process.env.SUPABASE_URL = prevSupaUrl;
+    if (prevSupaKey === undefined) delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+    else process.env.SUPABASE_SERVICE_ROLE_KEY = prevSupaKey;
+    if (prevResendKey === undefined) delete process.env.RESEND_API_KEY;
+    else process.env.RESEND_API_KEY = prevResendKey;
+    if (prevFrom === undefined) delete process.env.EMAIL_FROM;
+    else process.env.EMAIL_FROM = prevFrom;
+    if (prevBase === undefined) delete process.env.APP_BASE_URL;
+    else process.env.APP_BASE_URL = prevBase;
+  };
+
+  try {
+    // 1. Production with unset STORAGE_PROVIDER and unset Resend
+    delete process.env.STORAGE_PROVIDER;
+    delete process.env.SUPABASE_URL;
+    delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+    delete process.env.RESEND_API_KEY;
+    delete process.env.EMAIL_FROM;
+    delete process.env.APP_BASE_URL;
+
+    const prodCtx = await startTestServer({ nodeEnv: "production" });
+    try {
+      const { baseUrl } = prodCtx;
+
+      const pubCfg = await api(baseUrl, "/public-config");
+      assert.equal(pubCfg.status, 200);
+      assert.deepEqual(pubCfg.data, {
+        success: true,
+        photoUploadsEnabled: false,
+        passwordResetEnabled: false,
+        publicBeta: true
+      });
+
+      assert.equal(isPhotoUploadEnabled().enabled, false);
+
+      // Register & login customer
+      assert.equal(
+        (await api(baseUrl, "/register", {
+          method: "POST",
+          body: {
+            name: "Beta Rider",
+            email: "beta-rider@example.com",
+            phone: "9200000001",
+            password: "BetaPassword1!"
+          }
+        })).status,
+        201
+      );
+      const token = (
+        await api(baseUrl, "/login", {
+          method: "POST",
+          body: { email: "beta-rider@example.com", password: "BetaPassword1!" }
+        })
+      ).data.token;
+
+      // Multipart request WITH photo rejected with 503 (never falls back to local disk)
+      const formWithPhoto = new FormData();
+      formWithPhoto.append("customerName", "Beta Rider");
+      formWithPhoto.append("phoneNumber", "9200000001");
+      formWithPhoto.append("vehicleType", "Bike");
+      formWithPhoto.append("vehicleNumber", "MH02BT0001");
+      formWithPhoto.append("problemType", "Puncture Repair");
+      formWithPhoto.append("problemDescription", "Flat rear tire");
+      formWithPhoto.append("location", "Beta Road");
+      formWithPhoto.append("photo", new Blob([MINIMAL_VALID_PNG], { type: "image/png" }), "tire.png");
+
+      const rejectedLocal = await api(baseUrl, "/request-mechanic", {
+        method: "POST",
+        token,
+        body: formWithPhoto
+      });
+      assert.equal(rejectedLocal.status, 503);
+      assert.match(rejectedLocal.data.message, /temporarily unavailable during beta/i);
+
+      // Production with STORAGE_PROVIDER=supabase but missing credentials also rejects with 503
+      process.env.STORAGE_PROVIDER = "supabase";
+      const rejectedSupa = await api(baseUrl, "/request-mechanic", {
+        method: "POST",
+        token,
+        body: formWithPhoto
+      });
+      assert.equal(rejectedSupa.status, 503);
+      assert.match(rejectedSupa.data.message, /temporarily unavailable during beta/i);
+
+      // Direct saveVehiclePhoto call also throws 503 in production without durable storage
+      await assert.rejects(
+        () => saveVehiclePhoto({
+          buffer: MINIMAL_VALID_PNG,
+          mimeType: "image/png",
+          extension: ".png",
+          sizeBytes: MINIMAL_VALID_PNG.length,
+          originalName: "tire.png"
+        }),
+        (err) => err.status === 503 && /temporarily unavailable during beta/i.test(err.message)
+      );
+
+      // Request WITHOUT photo still succeeds cleanly in production
+      const noPhotoReq = await api(baseUrl, "/request-mechanic", {
+        method: "POST",
+        token,
+        body: {
+          customerName: "Beta Rider",
+          phoneNumber: "9200000001",
+          vehicleType: "Bike",
+          vehicleNumber: "MH02BT0002",
+          problemType: "Battery Support",
+          problemDescription: "Battery drained",
+          location: "Beta Square"
+        }
+      });
+      assert.equal(noPhotoReq.status, 201);
+      assert.equal(noPhotoReq.data.request.hasPhoto, false);
+    } finally {
+      await prodCtx.cleanup();
+    }
+
+    // 2. Non-production dev mode still reports local uploads enabled and works
+    delete process.env.STORAGE_PROVIDER;
+    const devCtx = await startTestServer({ nodeEnv: "development" });
+    try {
+      const devCfg = await api(devCtx.baseUrl, "/public-config");
+      assert.equal(devCfg.status, 200);
+      assert.equal(devCfg.data.photoUploadsEnabled, true);
+      assert.equal(devCfg.data.passwordResetEnabled, false);
+    } finally {
+      await devCtx.cleanup();
+    }
+  } finally {
+    restoreBetaEnv();
   }
 });

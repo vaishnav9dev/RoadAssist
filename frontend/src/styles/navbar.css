@@ -40,6 +40,23 @@
   flex-shrink: 0;
 }
 
+.ra-beta-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 6px;
+  border-radius: var(--ra-radius-xs);
+  border: 1px solid var(--ra-border-strong);
+  background: var(--ra-navy-50);
+  color: var(--ra-navy-800);
+  font-family: var(--ra-font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  line-height: 1.25;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
 .ra-nav-links {
   display: flex;
   align-items: center;
@@ -247,5 +264,11 @@
 
   .ra-nav-mobile {
     display: block;
+  }
+}
+
+@media (max-width: 380px) {
+  .ra-beta-tag {
+    display: none;
   }
 }
