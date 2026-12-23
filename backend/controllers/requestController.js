@@ -129,9 +129,14 @@ const getRequests = async (req, res) => {
   try {
     const pagination = parsePagination(req.query);
     const status = cleanString(req.query?.status, 30);
+    const rawScope = cleanString(req.query?.scope, 20).toLowerCase();
+    if (rawScope && !["customer", "mechanic", "all"].includes(rawScope)) {
+      throw new AppError(400, "Invalid request scope. Use customer, mechanic, or all.");
+    }
     const result = await getStore().listRequests(req.user, {
       ...pagination,
-      status
+      status,
+      scope: rawScope || undefined
     });
     return res.json(result);
   } catch (error) {

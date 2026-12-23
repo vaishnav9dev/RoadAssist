@@ -42,8 +42,8 @@ function CustomerDashboard() {
     }
 
     try {
-      const [requestsResult, freshUserResult] = await Promise.allSettled([
-        apiRequest("/requests"),
+      const [requestsResult] = await Promise.allSettled([
+        apiRequest("/requests?scope=customer"),
         refreshUser()
       ]);
 
@@ -70,10 +70,6 @@ function CustomerDashboard() {
 
       if (isManualRefresh) {
         setError("");
-      }
-
-      if (freshUserResult.status === "fulfilled" && freshUserResult.value?.role === "mechanic") {
-        navigate("/mechanic", { replace: true });
       }
     } finally {
       setLoading(false);
@@ -135,6 +131,7 @@ function CustomerDashboard() {
   };
 
   const mechanicStatus = user?.mechanicStatus || null;
+  const isApprovedMechanic = Boolean(user?.isMechanic);
   const hasSubmittedApplication =
     mechanicStatus === "Pending" ||
     mechanicStatus === "Approved" ||
@@ -146,6 +143,11 @@ function CustomerDashboard() {
   };
 
   const handleGoToMechanicApplication = () => {
+    if (isApprovedMechanic) {
+      setNotice("");
+      navigate("/mechanic");
+      return;
+    }
     if (hasSubmittedApplication) return;
     setNotice("");
     navigate("/become-mechanic");
@@ -245,8 +247,9 @@ function CustomerDashboard() {
 
                       {mechanicStatus === "Approved" && (
                         <p className="ra-app-status-note">
-                          Your mechanic application has been approved. Sign in
-                          with your mechanic access to manage assigned jobs.
+                          Your mechanic access is active. Keep using RoadAssist
+                          as a customer or switch to the Mechanic Dashboard to
+                          manage assigned jobs.
                         </p>
                       )}
 
@@ -265,10 +268,11 @@ function CustomerDashboard() {
                   type="button"
                   className="ra-btn ra-btn-success ra-btn-full"
                   onClick={handleGoToMechanicApplication}
-                  disabled={hasSubmittedApplication}
+                  disabled={hasSubmittedApplication && !isApprovedMechanic}
                 >
                   {mechanicStatus === "Pending" && "Application Pending Review"}
-                  {mechanicStatus === "Approved" && "Application Approved"}
+                  {isApprovedMechanic && "Open Mechanic Dashboard"}
+                  {mechanicStatus === "Approved" && !isApprovedMechanic && "Application Approved"}
                   {mechanicStatus === "Rejected" && "Reapplication Unavailable"}
                   {!hasSubmittedApplication && "Apply as a Mechanic"}
                 </button>

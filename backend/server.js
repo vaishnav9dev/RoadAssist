@@ -413,6 +413,10 @@ const createApp = ({ disableRateLimit = false } = {}) => {
         id: payload.id,
         email: payload.email,
         phone: payload.phone,
+        isCustomer: payload.isCustomer,
+        isMechanic: payload.isMechanic,
+        isAdmin: payload.isAdmin,
+        capabilities: payload.capabilities,
         mechanicId: payload.mechanicId,
         mechanicStatus: payload.mechanicStatus,
         mechanicProfile: payload.mechanicProfile

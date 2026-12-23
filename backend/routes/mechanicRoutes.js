@@ -1,6 +1,9 @@
 const express = require("express");
 const authenticateToken = require("../middleware/authMiddleware");
-const authorizeRoles = require("../middleware/roleMiddleware");
+const {
+  authorizeCustomer,
+  authorizeAdmin
+} = require("../middleware/roleMiddleware");
 
 
 const {
@@ -14,11 +17,11 @@ const {
 const router = express.Router();
 
 
-// Apply to become a mechanic (authenticated customers only)
+// Apply to become a mechanic (authenticated non-admin customer accounts only)
 router.post(
     "/apply-mechanic",
     authenticateToken,
-    authorizeRoles("customer"),
+    authorizeCustomer,
     applyMechanic
 );
 
@@ -27,7 +30,7 @@ router.post(
 router.get(
     "/mechanic-applications",
     authenticateToken,
-    authorizeRoles("admin"),
+    authorizeAdmin,
     getMechanicApplications
 );
 
@@ -36,7 +39,7 @@ router.get(
 router.get(
     "/approved-mechanics",
     authenticateToken,
-    authorizeRoles("admin"),
+    authorizeAdmin,
     getApprovedMechanics
 );
 
@@ -48,7 +51,7 @@ router.put(
 
     authenticateToken,
 
-    authorizeRoles("admin"),
+    authorizeAdmin,
 
     approveMechanic
 
@@ -62,7 +65,7 @@ router.put(
 
     authenticateToken,
 
-    authorizeRoles("admin"),
+    authorizeAdmin,
 
     rejectMechanic
 

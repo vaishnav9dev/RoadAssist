@@ -178,6 +178,58 @@
   border-radius: var(--ra-radius-sm);
 }
 
+.ra-mode-switch {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px;
+  gap: 2px;
+  border-radius: var(--ra-radius-sm);
+  border: 1px solid var(--ra-border);
+  background: var(--ra-navy-50);
+  flex-shrink: 0;
+}
+
+.ra-mode-option {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 5px;
+  font-family: var(--ra-font-display);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ra-text-secondary);
+  white-space: nowrap;
+  transition: background var(--ra-duration) var(--ra-ease), color var(--ra-duration) var(--ra-ease);
+}
+
+.ra-mode-option:hover {
+  color: var(--ra-navy-900);
+}
+
+.ra-mode-option-active,
+.ra-mode-option-active:hover {
+  background: var(--ra-navy-900);
+  color: #ffffff;
+}
+
+.ra-nav-mobile-mode {
+  padding-bottom: var(--ra-space-3);
+  margin-bottom: var(--ra-space-3);
+  border-bottom: 1px solid var(--ra-border-subtle);
+}
+
+.ra-nav-mobile-mode .ra-mode-switch {
+  display: flex;
+  width: 100%;
+}
+
+.ra-nav-mobile-mode .ra-mode-option {
+  flex: 1;
+  height: 38px;
+}
+
 @media (max-width: 960px) {
   .ra-navbar-inner {
     padding: 0 var(--ra-space-4);

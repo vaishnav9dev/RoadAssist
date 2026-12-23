@@ -147,11 +147,23 @@ const createDevMemoryStore = () => {
   const buildAuthUserPayload = async (user) => {
     const application = mechanicApplications.find((a) => a.userId === user.id) || null;
     const profile = mechanicProfiles.find((p) => p.userId === user.id) || null;
+    const isAdmin = user.role === "admin";
+    const isCustomer = !isAdmin;
+    const isApprovedMechanic =
+      !isAdmin && Boolean(profile && application && application.status === "Approved");
     return {
       ...getSafeUser(user),
-      mechanicId: profile ? profile.id : null,
+      isCustomer,
+      isMechanic: isApprovedMechanic,
+      isAdmin,
+      capabilities: {
+        customer: isCustomer,
+        mechanic: isApprovedMechanic,
+        admin: isAdmin
+      },
+      mechanicId: isApprovedMechanic ? profile.id : null,
       mechanicStatus: application ? application.status : null,
-      mechanicProfile: profile ? formatProfile(profile) : null
+      mechanicProfile: isApprovedMechanic ? formatProfile(profile) : null
     };
   };
 
@@ -257,7 +269,7 @@ const createDevMemoryStore = () => {
       .filter((profile) => {
         const user = users.find((u) => u.id === profile.userId);
         const app = mechanicApplications.find((a) => a.id === profile.applicationId);
-        return Boolean(user && user.role === "mechanic" && app && app.status === "Approved");
+        return Boolean(user && user.role !== "admin" && app && app.status === "Approved");
       })
       .sort((a, b) => a.fullName.localeCompare(b.fullName))
       .map(formatProfile);
@@ -288,8 +300,7 @@ const createDevMemoryStore = () => {
     application.reviewedById = reviewerId;
     application.reviewedAt = now;
     application.updatedAt = now;
-    user.role = "mechanic";
-    user.updatedAt = now;
+    // Retain the user's customer role so dual customer + mechanic access works seamlessly.
 
     let profile = mechanicProfiles.find((p) => p.userId === application.userId);
     if (!profile) {
@@ -359,7 +370,7 @@ const createDevMemoryStore = () => {
     if (!profile) return null;
     const user = users.find((u) => u.id === profile.userId);
     const app = mechanicApplications.find((a) => a.id === profile.applicationId);
-    if (!user || user.role !== "mechanic" || !app || app.status !== "Approved") {
+    if (!user || user.role === "admin" || !app || app.status !== "Approved") {
       return null;
     }
     return formatProfile(profile);
@@ -424,19 +435,35 @@ const createDevMemoryStore = () => {
   };
 
   const listRequests = async (user, options = {}) => {
+    const scope = options.scope || "";
     let list;
     if (user.role === "admin") {
-      list = [...requests];
-    } else if (user.role === "customer") {
+      if (scope === "customer") {
+        list = requests.filter((r) => r.customerId === user.id);
+      } else if (scope === "mechanic") {
+        throw new AppError(403, "Approved mechanic account required.");
+      } else {
+        list = [...requests];
+      }
+    } else if (scope === "customer") {
       list = requests.filter((r) => r.customerId === user.id);
+    } else if (scope === "mechanic") {
+      const mechanic = await findApprovedMechanicByUserId(user.id);
+      if (!mechanic) {
+        throw new AppError(403, "Approved mechanic account required.");
+      }
+      list = requests.filter((r) => r.assignedMechanicId === mechanic.id);
+    } else if (scope === "all") {
+      throw new AppError(403, "Access denied. Insufficient permissions.");
     } else if (user.role === "mechanic") {
+      // Backwards-compatible default for legacy mechanic API clients omitting scope
       const mechanic = await findApprovedMechanicByUserId(user.id);
       if (!mechanic) {
         throw new AppError(403, "Approved mechanic account required.");
       }
       list = requests.filter((r) => r.assignedMechanicId === mechanic.id);
     } else {
-      throw new AppError(403, "Access denied. Insufficient permissions.");
+      list = requests.filter((r) => r.customerId === user.id);
     }
 
     list.sort((a, b) => b.createdAt - a.createdAt);
@@ -473,14 +500,12 @@ const createDevMemoryStore = () => {
       throw new AppError(404, "Request not found.");
     }
     if (user.role === "admin") return formatRequest(request);
-    if (user.role === "customer" && request.customerId === user.id) {
+    if (request.customerId === user.id) {
       return formatRequest(request);
     }
-    if (user.role === "mechanic") {
-      const mechanic = await findApprovedMechanicByUserId(user.id);
-      if (mechanic && request.assignedMechanicId === mechanic.id) {
-        return formatRequest(request);
-      }
+    const mechanic = await findApprovedMechanicByUserId(user.id);
+    if (mechanic && request.assignedMechanicId === mechanic.id) {
+      return formatRequest(request);
     }
     throw new AppError(403, "Access denied.");
   };
@@ -490,8 +515,8 @@ const createDevMemoryStore = () => {
     if (!request) {
       throw new AppError(404, "Request not found.");
     }
-    let allowed = user.role === "admin" || (user.role === "customer" && request.customerId === user.id);
-    if (!allowed && user.role === "mechanic") {
+    let allowed = user.role === "admin" || request.customerId === user.id;
+    if (!allowed) {
       const mechanic = await findApprovedMechanicByUserId(user.id);
       allowed = Boolean(mechanic && request.assignedMechanicId === mechanic.id);
     }
@@ -535,7 +560,7 @@ const createDevMemoryStore = () => {
       throw new AppError(404, "Approved mechanic not found.");
     }
     const mechUser = users.find((u) => u.id === profile.userId);
-    if (!mechUser || mechUser.role !== "mechanic") {
+    if (!mechUser || mechUser.role === "admin") {
       throw new AppError(409, "Selected mechanic account is not active.");
     }
     if (!profile.available || countActiveJobsForMechanic(profile.id) > 0) {
@@ -594,8 +619,9 @@ const createDevMemoryStore = () => {
 
   const declineRequest = async (requestId, user, reason = null) => {
     const profile = mechanicProfiles.find((p) => p.userId === Number(user.id));
+    const mechUser = profile ? users.find((u) => u.id === profile.userId) : null;
     const app = profile ? mechanicApplications.find((a) => a.id === profile.applicationId) : null;
-    if (!profile || !app || app.status !== "Approved") {
+    if (!profile || !mechUser || mechUser.role === "admin" || !app || app.status !== "Approved") {
       throw new AppError(403, "Approved mechanic account required.");
     }
     const request = requests.find((r) => r.id === requestId);
@@ -639,8 +665,9 @@ const createDevMemoryStore = () => {
 
   const updateRequestStatus = async (requestId, user, nextStatus) => {
     const profile = mechanicProfiles.find((p) => p.userId === Number(user.id));
+    const mechUser = profile ? users.find((u) => u.id === profile.userId) : null;
     const app = profile ? mechanicApplications.find((a) => a.id === profile.applicationId) : null;
-    if (!profile || !app || app.status !== "Approved") {
+    if (!profile || !mechUser || mechUser.role === "admin" || !app || app.status !== "Approved") {
       throw new AppError(403, "Approved mechanic account required.");
     }
     const request = requests.find((r) => r.id === requestId);
@@ -681,7 +708,14 @@ const createDevMemoryStore = () => {
     if (!request) {
       throw new AppError(404, "Request not found.");
     }
-    if (user.role === "customer") {
+    if (user.role === "admin") {
+      if (["Completed", "Cancelled"].includes(request.status)) {
+        throw new AppError(
+          409,
+          `Cannot cancel a request that is already ${request.status}.`
+        );
+      }
+    } else {
       if (request.customerId !== user.id) {
         throw new AppError(403, "You can only cancel your own requests.");
       }
@@ -691,27 +725,19 @@ const createDevMemoryStore = () => {
           "Only pending or newly assigned requests can be cancelled by customers."
         );
       }
-    } else if (user.role === "admin") {
-      if (["Completed", "Cancelled"].includes(request.status)) {
-        throw new AppError(
-          409,
-          `Cannot cancel a request that is already ${request.status}.`
-        );
-      }
-    } else {
-      throw new AppError(403, "Only customers or administrators can cancel requests.");
     }
 
     const previousMechanicId = request.assignedMechanicId;
     const wasActive = ACTIVE_JOB_STATUS_SET.has(request.status);
     const now = new Date();
+    const actingRole = user.role === "admin" ? "admin" : "customer";
     const cancelReason =
       reason ||
-      (user.role === "admin" ? "Cancelled by administrator" : "Cancelled by customer");
+      (actingRole === "admin" ? "Cancelled by administrator" : "Cancelled by customer");
 
     request.status = "Cancelled";
     request.cancellationReason = cancelReason;
-    request.cancelledByRole = user.role;
+    request.cancelledByRole = actingRole;
     request.cancelledAt = now;
     request.updatedAt = now;
 

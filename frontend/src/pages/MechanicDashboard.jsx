@@ -56,7 +56,7 @@ function MechanicDashboard() {
 
     try {
       const [requestsResult] = await Promise.allSettled([
-        apiRequest("/requests"),
+        apiRequest("/requests?scope=mechanic"),
         refreshUser()
       ]);
 

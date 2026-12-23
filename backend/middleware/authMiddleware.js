@@ -125,12 +125,28 @@ const authenticateToken = async (req, res, next) => {
       });
     }
 
-    // Always use live DB role & identity so promotions/revocations take effect immediately.
+    // Always derive live role and capabilities from DB so promotions/revocations take effect immediately.
+    const isAdmin = user.role === "admin";
+    const isCustomer = !isAdmin;
+    const approvedMechanic = isAdmin
+      ? null
+      : await store.findApprovedMechanicByUserId(user.id);
+    const isMechanic = Boolean(approvedMechanic);
+
     req.user = {
       id: user.id,
       role: user.role,
       email: user.email,
-      name: user.name
+      name: user.name,
+      isCustomer,
+      isMechanic,
+      isAdmin,
+      mechanicId: approvedMechanic ? approvedMechanic.id : null,
+      capabilities: {
+        customer: isCustomer,
+        mechanic: isMechanic,
+        admin: isAdmin
+      }
     };
     req.auth = {
       jti: decoded.jti,

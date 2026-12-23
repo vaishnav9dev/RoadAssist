@@ -33,7 +33,11 @@ const applyMechanic = async (req, res) => {
     if (!req.user?.id) {
       throw new AppError(401, "Authentication required.");
     }
-    if (req.user.role !== "customer") {
+    const isCustomer =
+      typeof req.user.isCustomer === "boolean"
+        ? req.user.isCustomer
+        : req.user.role !== "admin";
+    if (!isCustomer) {
       throw new AppError(403, "Only customer accounts can apply to become a mechanic.");
     }
 
@@ -139,7 +143,7 @@ const approveMechanic = async (req, res) => {
     const mechanic = await getStore().approveMechanic(id, req.user.id);
     return res.json({
       success: true,
-      message: "Mechanic approved successfully. Account role updated to mechanic.",
+      message: "Mechanic approved successfully. Customer access is retained and mechanic capabilities are now active.",
       mechanic
     });
   } catch (error) {

@@ -219,8 +219,9 @@ function MechanicApplicationPage() {
 
               {mechanicStatus === "Approved" && (
                 <p className="ra-page-subtitle">
-                  Your application has been approved. Please use your Mechanic
-                  Dashboard to manage assigned jobs.
+                  Your application has been approved. You retain full customer
+                  access and can switch to the Mechanic Dashboard anytime to
+                  manage assigned jobs.
                 </p>
               )}
 
@@ -231,7 +232,16 @@ function MechanicApplicationPage() {
                 </p>
               )}
 
-              <div style={{ marginTop: "20px" }}>
+              <div style={{ marginTop: "20px", display: "flex", gap: "12px", flexWrap: "wrap" }}>
+                {mechanicStatus === "Approved" && (
+                  <button
+                    type="button"
+                    className="ra-btn ra-btn-success"
+                    onClick={() => navigate("/mechanic")}
+                  >
+                    Open Mechanic Dashboard
+                  </button>
+                )}
                 <button
                   type="button"
                   className="ra-btn ra-btn-primary"

@@ -2,7 +2,21 @@ import { Navigate, useLocation } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { getDashboardPathForRole } from "../services/api";
 
-function ProtectedRoute({ allowedRoles, children }) {
+const hasCapability = (user, capability) => {
+  if (!user) return false;
+  if (capability === "admin") {
+    return typeof user.isAdmin === "boolean" ? user.isAdmin : user.role === "admin";
+  }
+  if (capability === "mechanic") {
+    return Boolean(user.isMechanic);
+  }
+  if (capability === "customer") {
+    return typeof user.isCustomer === "boolean" ? user.isCustomer : user.role !== "admin";
+  }
+  return false;
+};
+
+function ProtectedRoute({ allowedRoles, requireCapability, children }) {
   const { isAuthenticated, authLoading, user, authMessage, intentionalLogout } = useAuth();
   const location = useLocation();
 
@@ -32,11 +46,15 @@ function ProtectedRoute({ allowedRoles, children }) {
     );
   }
 
-  if (
+  const deniedByCapability =
+    Boolean(requireCapability) && !hasCapability(user, requireCapability);
+  const deniedByRole =
+    !requireCapability &&
     Array.isArray(allowedRoles) &&
     allowedRoles.length > 0 &&
-    !allowedRoles.includes(user?.role)
-  ) {
+    !allowedRoles.includes(user?.role);
+
+  if (deniedByCapability || deniedByRole) {
     return (
       <Navigate
         to={getDashboardPathForRole(user?.role)}

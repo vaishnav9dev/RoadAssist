@@ -30,7 +30,7 @@ function AppRoutes() {
           <Route
             path="/request"
             element={
-              <ProtectedRoute allowedRoles={["customer"]}>
+              <ProtectedRoute requireCapability="customer">
                 <RequestPage />
               </ProtectedRoute>
             }
@@ -38,7 +38,7 @@ function AppRoutes() {
           <Route
             path="/become-mechanic"
             element={
-              <ProtectedRoute allowedRoles={["customer"]}>
+              <ProtectedRoute requireCapability="customer">
                 <MechanicApplicationPage />
               </ProtectedRoute>
             }
@@ -46,7 +46,7 @@ function AppRoutes() {
           <Route
             path="/customer"
             element={
-              <ProtectedRoute allowedRoles={["customer"]}>
+              <ProtectedRoute requireCapability="customer">
                 <CustomerDashboard />
               </ProtectedRoute>
             }
@@ -54,7 +54,7 @@ function AppRoutes() {
           <Route
             path="/mechanic"
             element={
-              <ProtectedRoute allowedRoles={["mechanic"]}>
+              <ProtectedRoute requireCapability="mechanic">
                 <MechanicDashboard />
               </ProtectedRoute>
             }
@@ -62,7 +62,7 @@ function AppRoutes() {
           <Route
             path="/admin"
             element={
-              <ProtectedRoute allowedRoles={["admin"]}>
+              <ProtectedRoute requireCapability="admin">
                 <AdminDashboard />
               </ProtectedRoute>
             }

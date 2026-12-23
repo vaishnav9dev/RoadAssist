@@ -22,8 +22,32 @@ function Navbar() {
 
   const dashboardPath = getDashboardPathForRole(user?.role);
 
+  const isAdmin = Boolean(user?.isAdmin ?? user?.role === "admin");
+  const isCustomer = isAuthenticated && Boolean(user?.isCustomer ?? !isAdmin);
+  const isApprovedMechanic = isAuthenticated && Boolean(user?.isMechanic);
+  const onMechanicView = location.pathname === "/mechanic";
+
   const linkClass = (path) =>
     `ra-nav-link ${location.pathname === path ? "ra-nav-link-active" : ""}`;
+
+  const renderModeSwitch = () => (
+    <div className="ra-mode-switch" role="group" aria-label="Switch dashboard mode">
+      <Link
+        to="/customer"
+        className={`ra-mode-option ${!onMechanicView ? "ra-mode-option-active" : ""}`}
+        aria-current={!onMechanicView ? "page" : undefined}
+      >
+        Customer
+      </Link>
+      <Link
+        to="/mechanic"
+        className={`ra-mode-option ${onMechanicView ? "ra-mode-option-active" : ""}`}
+        aria-current={onMechanicView ? "page" : undefined}
+      >
+        Mechanic
+      </Link>
+    </div>
+  );
 
   const renderLinks = () => (
     <>
@@ -31,11 +55,12 @@ function Navbar() {
         Home
       </Link>
 
+      <Link to="/nearby" className={linkClass("/nearby")}>
+        Nearby Services
+      </Link>
+
       {!isAuthenticated && (
         <>
-          <Link to="/nearby" className={linkClass("/nearby")}>
-            Nearby Services
-          </Link>
           <Link to="/become-mechanic" className={linkClass("/become-mechanic")}>
             Become a Mechanic
           </Link>
@@ -45,43 +70,28 @@ function Navbar() {
         </>
       )}
 
-      {isAuthenticated && user?.role === "customer" && (
+      {isCustomer && (
         <>
-          <Link to="/nearby" className={linkClass("/nearby")}>
-            Nearby Services
-          </Link>
           <Link to="/request" className={linkClass("/request")}>
             Request Assistance
           </Link>
-          <Link to="/become-mechanic" className={linkClass("/become-mechanic")}>
-            Become a Mechanic
-          </Link>
-          <Link to="/customer" className={linkClass("/customer")}>
-            Customer Dashboard
-          </Link>
+          {!isApprovedMechanic && (
+            <>
+              <Link to="/become-mechanic" className={linkClass("/become-mechanic")}>
+                Become a Mechanic
+              </Link>
+              <Link to="/customer" className={linkClass("/customer")}>
+                Customer Dashboard
+              </Link>
+            </>
+          )}
         </>
       )}
 
-      {isAuthenticated && user?.role === "mechanic" && (
-        <>
-          <Link to="/nearby" className={linkClass("/nearby")}>
-            Nearby Services
-          </Link>
-          <Link to={dashboardPath} className={linkClass(dashboardPath)}>
-            Mechanic Dashboard
-          </Link>
-        </>
-      )}
-
-      {isAuthenticated && user?.role === "admin" && (
-        <>
-          <Link to="/nearby" className={linkClass("/nearby")}>
-            Nearby Services
-          </Link>
-          <Link to={dashboardPath} className={linkClass(dashboardPath)}>
-            Admin Dashboard
-          </Link>
-        </>
+      {isAdmin && (
+        <Link to={dashboardPath} className={linkClass(dashboardPath)}>
+          Admin Dashboard
+        </Link>
       )}
     </>
   );
@@ -122,6 +132,7 @@ function Navbar() {
         </nav>
 
         <div className="ra-nav-actions">
+          {isApprovedMechanic && renderModeSwitch()}
           {renderActions()}
         </div>
 
@@ -140,6 +151,11 @@ function Navbar() {
 
       {menuOpen && (
         <div className="ra-nav-mobile" role="navigation" aria-label="Mobile navigation">
+          {isApprovedMechanic && (
+            <div className="ra-nav-mobile-mode" onClick={closeMenu}>
+              {renderModeSwitch()}
+            </div>
+          )}
           <div className="ra-nav-mobile-links" onClick={closeMenu}>
             {renderLinks()}
           </div>

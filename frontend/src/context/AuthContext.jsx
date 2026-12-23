@@ -55,12 +55,30 @@ export function AuthProvider({ children }) {
   }, []);
 
   const login = useCallback((loginData) => {
+    const isAdmin =
+      typeof loginData.isAdmin === "boolean"
+        ? loginData.isAdmin
+        : loginData.role === "admin";
+    const isCustomer =
+      typeof loginData.isCustomer === "boolean" ? loginData.isCustomer : !isAdmin;
+    const isMechanic =
+      typeof loginData.isMechanic === "boolean"
+        ? loginData.isMechanic
+        : !isAdmin && Boolean(loginData.mechanicId && loginData.mechanicStatus === "Approved");
     const nextUser = {
       id: loginData.id ?? null,
       name: loginData.name || "",
       email: loginData.email || "",
       phone: loginData.phone || "",
       role: loginData.role,
+      isCustomer,
+      isMechanic,
+      isAdmin,
+      capabilities: loginData.capabilities || {
+        customer: isCustomer,
+        mechanic: isMechanic,
+        admin: isAdmin
+      },
       mechanicId: loginData.mechanicId ?? null,
       mechanicStatus: loginData.mechanicStatus ?? null,
       mechanicProfile: loginData.mechanicProfile ?? null

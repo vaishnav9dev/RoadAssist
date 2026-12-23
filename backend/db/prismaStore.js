@@ -159,8 +159,13 @@ const createPrismaStore = () => {
       prisma.mechanicProfile.findUnique({ where: { userId: user.id } })
     ]);
 
+    const isAdmin = user.role === "admin";
+    const isCustomer = !isAdmin;
+    const isApprovedMechanic =
+      !isAdmin && Boolean(profile && application && application.status === "Approved");
+
     let activeJobs = 0;
-    if (profile) {
+    if (isApprovedMechanic) {
       activeJobs = await prisma.serviceRequest.count({
         where: {
           assignedMechanicId: profile.id,
@@ -171,9 +176,17 @@ const createPrismaStore = () => {
 
     return {
       ...getSafeUser(user),
-      mechanicId: profile ? profile.id : null,
+      isCustomer,
+      isMechanic: isApprovedMechanic,
+      isAdmin,
+      capabilities: {
+        customer: isCustomer,
+        mechanic: isApprovedMechanic,
+        admin: isAdmin
+      },
+      mechanicId: isApprovedMechanic ? profile.id : null,
       mechanicStatus: application ? application.status : null,
-      mechanicProfile: profile ? formatMechanicProfile(profile, activeJobs) : null
+      mechanicProfile: isApprovedMechanic ? formatMechanicProfile(profile, activeJobs) : null
     };
   };
 
@@ -305,7 +318,7 @@ const createPrismaStore = () => {
     const [profiles, activeCounts] = await Promise.all([
       prisma.mechanicProfile.findMany({
         where: {
-          user: { role: "mechanic" },
+          user: { role: { not: "admin" } },
           application: { status: "Approved" }
         },
         orderBy: { fullName: "asc" }
@@ -355,6 +368,7 @@ const createPrismaStore = () => {
         throw new AppError(409, "Cannot change an admin account role to mechanic.");
       }
 
+      // Retain the user's customer role on approval so dual customer + mechanic access works seamlessly.
       const updatedApp = await tx.mechanicApplication.update({
         where: { id: applicationId },
         data: {
@@ -363,11 +377,6 @@ const createPrismaStore = () => {
           reviewedById: reviewerId,
           reviewedAt: new Date()
         }
-      });
-
-      await tx.user.update({
-        where: { id: application.userId },
-        data: { role: "mechanic" }
       });
 
       const profile = await tx.mechanicProfile.upsert({
@@ -461,7 +470,7 @@ const createPrismaStore = () => {
     if (
       !profile ||
       !profile.user ||
-      profile.user.role !== "mechanic" ||
+      profile.user.role === "admin" ||
       !profile.application ||
       profile.application.status !== "Approved"
     ) {
@@ -538,18 +547,33 @@ const createPrismaStore = () => {
   const listRequests = async (user, options = {}) => {
     const where = {};
 
+    const scope = options.scope || "";
     if (user.role === "admin") {
-      // Admin sees all requests
-    } else if (user.role === "customer") {
+      if (scope === "customer") {
+        where.customerId = user.id;
+      } else if (scope === "mechanic") {
+        throw new AppError(403, "Approved mechanic account required.");
+      }
+      // Admin with no scope or scope=all sees all requests
+    } else if (scope === "customer") {
       where.customerId = user.id;
+    } else if (scope === "mechanic") {
+      const mechanic = await findApprovedMechanicByUserId(user.id);
+      if (!mechanic) {
+        throw new AppError(403, "Approved mechanic account required.");
+      }
+      where.assignedMechanicId = mechanic.id;
+    } else if (scope === "all") {
+      throw new AppError(403, "Access denied. Insufficient permissions.");
     } else if (user.role === "mechanic") {
+      // Backwards-compatible default for legacy mechanic API clients omitting scope
       const mechanic = await findApprovedMechanicByUserId(user.id);
       if (!mechanic) {
         throw new AppError(403, "Approved mechanic account required.");
       }
       where.assignedMechanicId = mechanic.id;
     } else {
-      throw new AppError(403, "Access denied. Insufficient permissions.");
+      where.customerId = user.id;
     }
 
     if (
@@ -606,15 +630,13 @@ const createPrismaStore = () => {
       return formatRequestRecord(row);
     }
 
-    if (user.role === "customer" && row.customerId === user.id) {
+    if (row.customerId === user.id) {
       return formatRequestRecord(row);
     }
 
-    if (user.role === "mechanic") {
-      const mechanic = await findApprovedMechanicByUserId(user.id);
-      if (mechanic && row.assignedMechanicId === mechanic.id) {
-        return formatRequestRecord(row);
-      }
+    const mechanic = await findApprovedMechanicByUserId(user.id);
+    if (mechanic && row.assignedMechanicId === mechanic.id) {
+      return formatRequestRecord(row);
     }
 
     throw new AppError(403, "Access denied.");
@@ -630,8 +652,8 @@ const createPrismaStore = () => {
       throw new AppError(404, "Request not found.");
     }
 
-    let allowed = user.role === "admin" || (user.role === "customer" && row.customerId === user.id);
-    if (!allowed && user.role === "mechanic") {
+    let allowed = user.role === "admin" || row.customerId === user.id;
+    if (!allowed) {
       const mechanic = await findApprovedMechanicByUserId(user.id);
       allowed = Boolean(mechanic && row.assignedMechanicId === mechanic.id);
     }
@@ -671,7 +693,7 @@ const createPrismaStore = () => {
         throw new AppError(404, "Approved mechanic not found.");
       }
 
-      if (!mechanic.user || mechanic.user.role !== "mechanic") {
+      if (!mechanic.user || mechanic.user.role === "admin") {
         throw new AppError(409, "Selected mechanic account is not active.");
       }
 
@@ -738,10 +760,16 @@ const createPrismaStore = () => {
     return prisma.$transaction(async (tx) => {
       const profile = await tx.mechanicProfile.findUnique({
         where: { userId: user.id },
-        include: { application: true }
+        include: { user: true, application: true }
       });
 
-      if (!profile || !profile.application || profile.application.status !== "Approved") {
+      if (
+        !profile ||
+        !profile.user ||
+        profile.user.role === "admin" ||
+        !profile.application ||
+        profile.application.status !== "Approved"
+      ) {
         throw new AppError(403, "Approved mechanic account required.");
       }
 
@@ -792,10 +820,16 @@ const createPrismaStore = () => {
     return prisma.$transaction(async (tx) => {
       const profile = await tx.mechanicProfile.findUnique({
         where: { userId: user.id },
-        include: { application: true }
+        include: { user: true, application: true }
       });
 
-      if (!profile || !profile.application || profile.application.status !== "Approved") {
+      if (
+        !profile ||
+        !profile.user ||
+        profile.user.role === "admin" ||
+        !profile.application ||
+        profile.application.status !== "Approved"
+      ) {
         throw new AppError(403, "Approved mechanic account required.");
       }
 
@@ -866,10 +900,16 @@ const createPrismaStore = () => {
     return prisma.$transaction(async (tx) => {
       const profile = await tx.mechanicProfile.findUnique({
         where: { userId: user.id },
-        include: { application: true }
+        include: { user: true, application: true }
       });
 
-      if (!profile || !profile.application || profile.application.status !== "Approved") {
+      if (
+        !profile ||
+        !profile.user ||
+        profile.user.role === "admin" ||
+        !profile.application ||
+        profile.application.status !== "Approved"
+      ) {
         throw new AppError(403, "Approved mechanic account required.");
       }
 
@@ -937,7 +977,14 @@ const createPrismaStore = () => {
         throw new AppError(404, "Request not found.");
       }
 
-      if (user.role === "customer") {
+      if (user.role === "admin") {
+        if (["Completed", "Cancelled"].includes(request.status)) {
+          throw new AppError(
+            409,
+            `Cannot cancel a request that is already ${request.status}.`
+          );
+        }
+      } else {
         if (request.customerId !== user.id) {
           throw new AppError(403, "You can only cancel your own requests.");
         }
@@ -947,29 +994,21 @@ const createPrismaStore = () => {
             "Only pending or newly assigned requests can be cancelled by customers."
           );
         }
-      } else if (user.role === "admin") {
-        if (["Completed", "Cancelled"].includes(request.status)) {
-          throw new AppError(
-            409,
-            `Cannot cancel a request that is already ${request.status}.`
-          );
-        }
-      } else {
-        throw new AppError(403, "Only customers or administrators can cancel requests.");
       }
 
       const previousMechanicId = request.assignedMechanicId;
       const wasActive = ACTIVE_JOB_STATUS_SET.has(request.status);
+      const actingRole = user.role === "admin" ? "admin" : "customer";
       const cancelReason =
         reason ||
-        (user.role === "admin" ? "Cancelled by administrator" : "Cancelled by customer");
+        (actingRole === "admin" ? "Cancelled by administrator" : "Cancelled by customer");
 
       await tx.serviceRequest.update({
         where: { id: requestId },
         data: {
           status: "Cancelled",
           cancellationReason: cancelReason,
-          cancelledByRole: user.role,
+          cancelledByRole: actingRole,
           cancelledAt: new Date()
         }
       });

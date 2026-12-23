@@ -115,7 +115,6 @@ const PUBLIC_AUTH_ENDPOINTS = new Set([
 
 export const getDashboardPathForRole = (role) => {
   if (role === "admin") return "/admin";
-  if (role === "mechanic") return "/mechanic";
   return "/customer";
 };
 

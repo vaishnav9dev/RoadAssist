@@ -1,7 +1,13 @@
 const express = require("express");
 const multer = require("multer");
 const authenticateToken = require("../middleware/authMiddleware");
-const authorizeRoles = require("../middleware/roleMiddleware");
+const {
+  authorizeAdmin,
+  authorizeCustomer,
+  authorizeApprovedMechanic,
+  authorizeCustomerOrAdmin,
+  authorizeAnyRequestViewer
+} = require("../middleware/roleMiddleware");
 const { MAX_PHOTO_BYTES } = require("../services/storageService");
 const {
   createRequest,
@@ -46,20 +52,20 @@ const optionalPhotoUpload = (req, res, next) => {
   });
 };
 
-// Customer creates request
+// Customer (including approved dual-capability mechanics) creates request
 router.post(
   "/request-mechanic",
   authenticateToken,
-  authorizeRoles("customer"),
+  authorizeCustomer,
   optionalPhotoUpload,
   createRequest
 );
 
-// Admin, customer and mechanic see permitted requests
+// Admin, customer and approved mechanic see permitted requests (supports ?scope=customer|mechanic)
 router.get(
   "/requests",
   authenticateToken,
-  authorizeRoles("admin", "customer", "mechanic"),
+  authorizeAnyRequestViewer,
   getRequests
 );
 
@@ -67,7 +73,7 @@ router.get(
 router.get(
   "/requests/:id",
   authenticateToken,
-  authorizeRoles("admin", "customer", "mechanic"),
+  authorizeAnyRequestViewer,
   getRequestById
 );
 
@@ -75,7 +81,7 @@ router.get(
 router.get(
   "/requests/:id/photo",
   authenticateToken,
-  authorizeRoles("admin", "customer", "mechanic"),
+  authorizeAnyRequestViewer,
   getRequestPhoto
 );
 
@@ -83,39 +89,39 @@ router.get(
 router.put(
   "/assign-request/:id",
   authenticateToken,
-  authorizeRoles("admin"),
+  authorizeAdmin,
   assignMechanic
 );
 
-// Assigned mechanic accepts job
+// Assigned approved mechanic accepts job
 router.put(
   "/accept-request/:id",
   authenticateToken,
-  authorizeRoles("mechanic"),
+  authorizeApprovedMechanic,
   acceptRequest
 );
 
-// Assigned mechanic declines job (returns request to Pending)
+// Assigned approved mechanic declines job (returns request to Pending)
 router.put(
   "/decline-request/:id",
   authenticateToken,
-  authorizeRoles("mechanic"),
+  authorizeApprovedMechanic,
   declineRequest
 );
 
-// Assigned mechanic updates progress (Accepted -> Repairing -> Completed)
+// Assigned approved mechanic updates progress (Accepted -> Repairing -> Completed)
 router.put(
   "/update-status/:id",
   authenticateToken,
-  authorizeRoles("mechanic"),
+  authorizeApprovedMechanic,
   updateStatus
 );
 
-// Customer (own Pending/Assigned) or Admin cancels request
+// Customer (own Pending/Assigned, including approved mechanics) or Admin cancels request
 router.put(
   "/cancel-request/:id",
   authenticateToken,
-  authorizeRoles("customer", "admin"),
+  authorizeCustomerOrAdmin,
   cancelRequest
 );
 
@@ -123,7 +129,7 @@ router.put(
 router.delete(
   "/delete-request/:id",
   authenticateToken,
-  authorizeRoles("admin"),
+  authorizeAdmin,
   deleteRequest
 );
 
