@@ -1,6 +1,19 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import Navbar from "../components/Navbar";
+import Footer from "../components/Footer";
+import Alert from "../components/Alert";
+import StatusBadge from "../components/StatusBadge";
+import ConfirmModal from "../components/ConfirmModal";
+import {
+  IconCamera,
+  IconCards,
+  IconExternalLink,
+  IconInbox,
+  IconRefresh,
+  IconSearch,
+  IconTable
+} from "../components/Icons";
 import { apiRequest, getApiUrl } from "../services/api";
 import { useAuth } from "../context/AuthContext";
 import { buildOpenStreetMapUrl } from "../utils/maps";
@@ -17,34 +30,13 @@ const DIRECTORY_CATEGORIES = [
   "Battery Support"
 ];
 
-const getStatusBadgeClass = (status) => {
-  switch (status) {
-    case "Pending": return "badge-pending";
-    case "Assigned": return "badge-assigned";
-    case "Accepted": return "badge-accepted";
-    case "Repairing": return "badge-repairing";
-    case "Completed": return "badge-completed";
-    case "Approved": return "badge-approved";
-    case "Rejected": return "badge-rejected";
-    case "Cancelled": return "badge-rejected";
-    default: return "badge-pending";
-  }
-};
-
-const getPriorityBadgeClass = (priority) => {
-  switch (priority) {
-    case "Emergency": return "badge-priority-emergency";
-    case "Urgent": return "badge-priority-urgent";
-    default: return "badge-priority-normal";
-  }
-};
-
 function AdminDashboard() {
   const navigate = useNavigate();
   const location = useLocation();
   const { user, logout } = useAuth();
 
   const [activeTab, setActiveTab] = useState("requests");
+  const [requestsView, setRequestsView] = useState("cards");
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [requests, setRequests] = useState([]);
@@ -109,30 +101,10 @@ function AdminDashboard() {
     }
 
     const endpoints = [
-      {
-        key: "requests",
-        label: "customer requests",
-        url: "/requests",
-        setter: setRequests
-      },
-      {
-        key: "applications",
-        label: "mechanic applications",
-        url: "/mechanic-applications",
-        setter: setApplications
-      },
-      {
-        key: "approvedMechanics",
-        label: "approved mechanics",
-        url: "/approved-mechanics",
-        setter: setApprovedMechanics
-      },
-      {
-        key: "directory",
-        label: "service directory",
-        url: "/admin/directory",
-        setter: setDirectoryEntries
-      }
+      { key: "requests", label: "customer requests", url: "/requests", setter: setRequests },
+      { key: "applications", label: "mechanic applications", url: "/mechanic-applications", setter: setApplications },
+      { key: "approvedMechanics", label: "approved mechanics", url: "/approved-mechanics", setter: setApprovedMechanics },
+      { key: "directory", label: "service directory", url: "/admin/directory", setter: setDirectoryEntries }
     ];
 
     try {
@@ -199,17 +171,13 @@ function AdminDashboard() {
     };
   }, [loadDashboardData]);
 
-  // Approve mechanic application
   const approveMechanic = async (id) => {
     setBusyAction(`approve-${id}`);
     setError("");
     setNotice("");
 
     try {
-      const data = await apiRequest(`/approve-mechanic/${id}`, {
-        method: "PUT"
-      });
-
+      const data = await apiRequest(`/approve-mechanic/${id}`, { method: "PUT" });
       setNotice(data.message || "Mechanic approved successfully.");
       await loadDashboardData(false);
     } catch (err) {
@@ -219,17 +187,13 @@ function AdminDashboard() {
     }
   };
 
-  // Reject mechanic application
   const rejectMechanic = async (id) => {
     setBusyAction(`reject-${id}`);
     setError("");
     setNotice("");
 
     try {
-      const data = await apiRequest(`/reject-mechanic/${id}`, {
-        method: "PUT"
-      });
-
+      const data = await apiRequest(`/reject-mechanic/${id}`, { method: "PUT" });
       setNotice(data.message || "Mechanic application rejected.");
       await loadDashboardData(false);
     } catch (err) {
@@ -239,7 +203,6 @@ function AdminDashboard() {
     }
   };
 
-  // Assign an approved, available mechanic to a pending request
   const assignMechanic = async (requestId) => {
     const mechanicId = Number(selectedMechanic[requestId]);
 
@@ -279,7 +242,6 @@ function AdminDashboard() {
     }
   };
 
-  // Delete customer request after in-page confirmation
   const confirmDeleteRequest = async () => {
     if (!deleteTarget) return;
 
@@ -289,10 +251,7 @@ function AdminDashboard() {
     setNotice("");
 
     try {
-      const data = await apiRequest(`/delete-request/${targetId}`, {
-        method: "DELETE"
-      });
-
+      const data = await apiRequest(`/delete-request/${targetId}`, { method: "DELETE" });
       setDeleteTarget(null);
       setNotice(data.message || `Request #${targetId} deleted.`);
       await loadDashboardData(false);
@@ -304,7 +263,6 @@ function AdminDashboard() {
     }
   };
 
-  // Cancel customer request (admin operational exception)
   const confirmCancelRequest = async () => {
     if (!cancelTarget) return;
     const targetId = cancelTarget.id;
@@ -474,169 +432,176 @@ function AdminDashboard() {
   const formatVehicle = (request) => {
     const parts = [request.vehicleType, request.vehicleBrand, request.vehicleModel]
       .filter(Boolean);
-    return parts.length > 0 ? parts.join(" • ") : "Not specified";
+    return parts.length > 0 ? parts.join(" · ") : "Not specified";
   };
 
   return (
-    <div className="admin-page">
+    <div className="ra-page">
       <Navbar />
 
-      <main className="admin-container">
-        <header className="admin-header">
+      <main className="ra-main">
+        <header className="ra-page-header">
           <div>
             <h1>Admin Dashboard</h1>
-            <p className="admin-subtitle">
+            <p className="ra-page-subtitle">
               {user?.name
-                ? `Signed in as ${user.name}. Manage customer requests, mechanic applications, and assignments.`
-                : "Manage customer requests, mechanic applications, and assignments."}
+                ? `Signed in as ${user.name}. Coordinate customer requests, mechanic applications, and service directory listings.`
+                : "Coordinate customer requests, mechanic applications, and service directory listings."}
             </p>
           </div>
 
           <button
             type="button"
-            className="admin-refresh-btn"
+            className="ra-btn ra-btn-secondary ra-btn-sm"
             onClick={() => loadDashboardData(true)}
             disabled={loading || refreshing}
           >
+            <IconRefresh size={15} />
             {refreshing ? "Refreshing..." : "Refresh Data"}
           </button>
         </header>
 
-        {authError && (
-          <div className="admin-alert admin-alert-error" role="alert">
-            {authError}
-          </div>
-        )}
-
-        {error && (
-          <div className="admin-alert admin-alert-error" role="alert">
-            {error}
-          </div>
-        )}
-
+        <Alert variant="error">{authError}</Alert>
+        <Alert variant="error">{error}</Alert>
         {combinedLoadError && combinedLoadError !== error && (
-          <div className="admin-alert admin-alert-error" role="alert">
-            {combinedLoadError}
-          </div>
+          <Alert variant="error">{combinedLoadError}</Alert>
         )}
-
-        {notice && (
-          <div className="admin-alert admin-alert-success" role="status">
-            {notice}
-          </div>
-        )}
+        <Alert variant="success">{notice}</Alert>
 
         {loading ? (
-          <div className="admin-loading">
-            <div className="admin-spinner" aria-hidden="true" />
+          <div className="ra-loading">
+            <div className="ra-spinner" aria-hidden="true" />
             <p>Loading admin dashboard...</p>
           </div>
         ) : (
           <>
-            {/* Summary KPIs */}
-            <section className="dashboard-summary" aria-label="Platform summary">
-              <div className="summary-card">
-                <h3>Total Requests</h3>
-                <div className="summary-value">
+            <section className="ra-admin-kpis" aria-label="Platform summary">
+              <div className="ra-kpi-card">
+                <span className="ra-kpi-label">Total Requests</span>
+                <span className="ra-kpi-value ra-tabular">
                   {loadedDatasets.requests ? stats.totalRequests : "—"}
-                </div>
+                </span>
               </div>
-              <div className="summary-card summary-card-amber">
-                <h3>Awaiting Assignment</h3>
-                <div className="summary-value">
+              <div className="ra-kpi-card">
+                <span className="ra-kpi-label">Awaiting Assignment</span>
+                <span className="ra-kpi-value ra-kpi-value-amber ra-tabular">
                   {loadedDatasets.requests ? stats.pendingRequests : "—"}
-                </div>
+                </span>
               </div>
-              <div className="summary-card summary-card-blue">
-                <h3>Active Jobs</h3>
-                <div className="summary-value">
+              <div className="ra-kpi-card">
+                <span className="ra-kpi-label">Active Jobs</span>
+                <span className="ra-kpi-value ra-tabular">
                   {loadedDatasets.requests ? stats.activeRequests : "—"}
-                </div>
+                </span>
               </div>
-              <div className="summary-card summary-card-green">
-                <h3>Completed</h3>
-                <div className="summary-value">
+              <div className="ra-kpi-card">
+                <span className="ra-kpi-label">Completed</span>
+                <span className="ra-kpi-value ra-kpi-value-green ra-tabular">
                   {loadedDatasets.requests ? stats.completedRequests : "—"}
-                </div>
+                </span>
               </div>
-              <div className="summary-card summary-card-amber">
-                <h3>Pending Applications</h3>
-                <div className="summary-value">
+              <div className="ra-kpi-card">
+                <span className="ra-kpi-label">Pending Applications</span>
+                <span className="ra-kpi-value ra-kpi-value-amber ra-tabular">
                   {loadedDatasets.applications ? stats.pendingApplications : "—"}
-                </div>
+                </span>
               </div>
-              <div className="summary-card summary-card-green">
-                <h3>Available Mechanics</h3>
-                <div className="summary-value">
+              <div className="ra-kpi-card">
+                <span className="ra-kpi-label">Available Mechanics</span>
+                <span className="ra-kpi-value ra-kpi-value-green ra-tabular">
                   {loadedDatasets.approvedMechanics ? stats.availableMechanics : "—"}
-                </div>
+                </span>
               </div>
             </section>
 
-            {/* Section Tabs */}
-            <div className="admin-tabs" role="tablist" aria-label="Admin sections">
-              <button
-                type="button"
-                role="tab"
-                aria-selected={activeTab === "requests"}
-                className={`admin-tab ${activeTab === "requests" ? "admin-tab-active" : ""}`}
-                onClick={() => setActiveTab("requests")}
-              >
-                Customer Requests
-                <span className="tab-count">{requests.length}</span>
-              </button>
-
-              <button
-                type="button"
-                role="tab"
-                aria-selected={activeTab === "applications"}
-                className={`admin-tab ${activeTab === "applications" ? "admin-tab-active" : ""}`}
-                onClick={() => setActiveTab("applications")}
-              >
-                Mechanic Applications
-                <span
-                  className={`tab-count ${
-                    stats.pendingApplications > 0 && activeTab !== "applications"
-                      ? "tab-count-alert"
-                      : ""
-                  }`}
+            <div className="ra-admin-tabs-row">
+              <div className="ra-tabs" role="tablist" aria-label="Admin sections">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activeTab === "requests"}
+                  className={`ra-tab ${activeTab === "requests" ? "ra-tab-active" : ""}`}
+                  onClick={() => setActiveTab("requests")}
                 >
-                  {applications.length}
-                </span>
-              </button>
+                  Customer Requests
+                  <span className="ra-tab-count">{requests.length}</span>
+                </button>
 
-              <button
-                type="button"
-                role="tab"
-                aria-selected={activeTab === "directory"}
-                className={`admin-tab ${activeTab === "directory" ? "admin-tab-active" : ""}`}
-                onClick={() => setActiveTab("directory")}
-              >
-                Service Directory
-                <span className="tab-count">{directoryEntries.length}</span>
-              </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activeTab === "applications"}
+                  className={`ra-tab ${activeTab === "applications" ? "ra-tab-active" : ""}`}
+                  onClick={() => setActiveTab("applications")}
+                >
+                  Mechanic Applications
+                  <span
+                    className={`ra-tab-count ${
+                      stats.pendingApplications > 0 && activeTab !== "applications"
+                        ? "ra-tab-count-alert"
+                        : ""
+                    }`}
+                  >
+                    {applications.length}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activeTab === "directory"}
+                  className={`ra-tab ${activeTab === "directory" ? "ra-tab-active" : ""}`}
+                  onClick={() => setActiveTab("directory")}
+                >
+                  Service Directory
+                  <span className="ra-tab-count">{directoryEntries.length}</span>
+                </button>
+              </div>
+
+              {activeTab === "requests" && (
+                <div className="ra-view-toggle" role="group" aria-label="Request view mode">
+                  <button
+                    type="button"
+                    className={`ra-view-btn ${requestsView === "cards" ? "ra-view-btn-active" : ""}`}
+                    onClick={() => setRequestsView("cards")}
+                  >
+                    <IconCards size={14} />
+                    Cards
+                  </button>
+                  <button
+                    type="button"
+                    className={`ra-view-btn ${requestsView === "table" ? "ra-view-btn-active" : ""}`}
+                    onClick={() => setRequestsView("table")}
+                  >
+                    <IconTable size={14} />
+                    Table
+                  </button>
+                </div>
+              )}
             </div>
 
-            {/* Customer Requests Tab */}
             {activeTab === "requests" && (
               <section role="tabpanel" aria-label="Customer requests">
-                <div className="admin-toolbar">
-                  <input
-                    className="search-box"
-                    type="text"
-                    placeholder="Search by customer, ID, phone, vehicle, problem, mechanic, or location..."
-                    value={search}
-                    onChange={(e) => setSearch(e.target.value)}
-                  />
+                <div className="ra-admin-toolbar">
+                  <div className="ra-admin-search">
+                    <span className="ra-search-icon">
+                      <IconSearch size={16} />
+                    </span>
+                    <input
+                      className="ra-input ra-search-input"
+                      type="text"
+                      placeholder="Search by customer, ID, phone, vehicle, problem, or location..."
+                      value={search}
+                      onChange={(e) => setSearch(e.target.value)}
+                    />
+                  </div>
 
-                  <div className="filter-group" aria-label="Filter requests by status">
+                  <div className="ra-tabs" aria-label="Filter requests by status">
                     {REQUEST_FILTERS.map((filter) => (
                       <button
                         key={filter}
                         type="button"
-                        className={`filter-chip ${
-                          requestFilter === filter ? "filter-chip-active" : ""
-                        }`}
+                        className={`ra-tab ${requestFilter === filter ? "ra-tab-active" : ""}`}
                         onClick={() => setRequestFilter(filter)}
                       >
                         {filter}
@@ -646,12 +611,14 @@ function AdminDashboard() {
                 </div>
 
                 {!loadedDatasets.requests && loadErrors.requests ? (
-                  <div className="admin-empty-state" role="alert">
+                  <div className="ra-empty" role="alert">
+                    <div className="ra-empty-icon"><IconInbox size={20} /></div>
                     <h3>Unable to load customer requests</h3>
                     <p>{loadErrors.requests}</p>
                   </div>
                 ) : loadedDatasets.requests && filteredRequests.length === 0 ? (
-                  <div className="admin-empty-state">
+                  <div className="ra-empty">
+                    <div className="ra-empty-icon"><IconInbox size={20} /></div>
                     <h3>No customer requests found</h3>
                     <p>
                       {requests.length === 0
@@ -659,8 +626,124 @@ function AdminDashboard() {
                         : "Try clearing your search or selecting a different status filter."}
                     </p>
                   </div>
+                ) : requestsView === "table" ? (
+                  <div className="ra-table-wrap">
+                    <table className="ra-table">
+                      <thead>
+                        <tr>
+                          <th>ID</th>
+                          <th>Customer</th>
+                          <th>Issue &amp; Vehicle</th>
+                          <th>Priority</th>
+                          <th>Status</th>
+                          <th>Assignment</th>
+                          <th>Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {filteredRequests.map((request) => {
+                          const isPending = request.status === "Pending";
+                          const chosenMechanicId = selectedMechanic[request.id] || "";
+                          const chosenMechanic = chosenMechanicId
+                            ? approvedMechanicById.get(Number(chosenMechanicId))
+                            : null;
+                          const canAssign =
+                            isPending &&
+                            chosenMechanic &&
+                            chosenMechanic.available !== false &&
+                            busyAction !== `assign-${request.id}`;
+
+                          return (
+                            <tr key={request.id}>
+                              <td className="ra-mono">#{request.id}</td>
+                              <td>
+                                <strong>{request.customerName}</strong>
+                                <div className="ra-admin-hint">{request.phoneNumber || "N/A"}</div>
+                              </td>
+                              <td>
+                                <div>{request.problemType || "Roadside Assistance"}</div>
+                                <div className="ra-admin-hint ra-mono">{request.vehicleNumber || "N/A"}</div>
+                              </td>
+                              <td>
+                                <StatusBadge label={request.priority || "Normal"} />
+                              </td>
+                              <td>
+                                <StatusBadge label={request.status} />
+                              </td>
+                              <td>
+                                {isPending ? (
+                                  <div className="ra-admin-assign-inline">
+                                    <select
+                                      aria-label={`Assign mechanic for request ${request.id}`}
+                                      className="ra-select"
+                                      value={chosenMechanicId}
+                                      onChange={(e) =>
+                                        setSelectedMechanic((prev) => ({
+                                          ...prev,
+                                          [request.id]: e.target.value
+                                        }))
+                                      }
+                                      disabled={approvedMechanics.length === 0}
+                                    >
+                                      <option value="">
+                                        {approvedMechanics.length === 0
+                                          ? "No mechanics"
+                                          : "Select mechanic..."}
+                                      </option>
+                                      {approvedMechanics.map((mechanic) => (
+                                        <option
+                                          key={mechanic.id}
+                                          value={mechanic.id}
+                                          disabled={mechanic.available === false}
+                                        >
+                                          {mechanic.fullName} ({mechanic.available !== false ? "Available" : "Busy"})
+                                        </option>
+                                      ))}
+                                    </select>
+                                    <button
+                                      type="button"
+                                      className="ra-btn ra-btn-primary ra-btn-sm"
+                                      onClick={() => assignMechanic(request.id)}
+                                      disabled={!canAssign}
+                                    >
+                                      Assign
+                                    </button>
+                                  </div>
+                                ) : (
+                                  <span>{request.assignedMechanicName || "—"}</span>
+                                )}
+                              </td>
+                              <td>
+                                <div style={{ display: "flex", gap: "6px", flexWrap: "nowrap" }}>
+                                  {!["Completed", "Cancelled"].includes(request.status) && (
+                                    <button
+                                      type="button"
+                                      className="ra-btn ra-btn-secondary ra-btn-sm"
+                                      onClick={() => {
+                                        setCancelTarget(request);
+                                        setCancelReason("");
+                                      }}
+                                    >
+                                      Cancel
+                                    </button>
+                                  )}
+                                  <button
+                                    type="button"
+                                    className="ra-btn ra-btn-outline-danger ra-btn-sm"
+                                    onClick={() => setDeleteTarget(request)}
+                                  >
+                                    Delete
+                                  </button>
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
                 ) : (
-                  <div className="admin-grid">
+                  <div className="ra-admin-grid">
                     {filteredRequests.map((request) => {
                       const assignedRecord = request.assignedMechanicId
                         ? approvedMechanicById.get(request.assignedMechanicId)
@@ -675,95 +758,95 @@ function AdminDashboard() {
                         chosenMechanic &&
                         chosenMechanic.available !== false &&
                         busyAction !== `assign-${request.id}`;
+                      const mapUrl = buildOpenStreetMapUrl({
+                        latitude: request.latitude,
+                        longitude: request.longitude,
+                        address: request.location
+                      });
 
                       return (
-                        <article className="admin-card" key={request.id}>
-                          <div className="admin-card-header">
+                        <article className="ra-admin-card" key={request.id}>
+                          <div className="ra-admin-card-head">
                             <div>
-                              <h3 className="admin-card-title">
-                                Request #{request.id} — {request.customerName}
-                              </h3>
-                              <p className="admin-card-meta">
-                                {request.problemType || "Roadside Assistance"}
-                              </p>
+                              <h3>{request.customerName}</h3>
+                              <div className="ra-meta-row">
+                                <span className="ra-mono">Request #{request.id}</span>
+                                <span className="ra-meta-sep" aria-hidden="true">·</span>
+                                <span>{request.problemType || "Roadside Assistance"}</span>
+                              </div>
                             </div>
 
-                            <div className="admin-badges">
-                              {request.priority && (
-                                <span
-                                  className={`admin-badge ${getPriorityBadgeClass(request.priority)}`}
-                                >
-                                  {request.priority}
-                                </span>
-                              )}
-                              <span
-                                className={`admin-badge ${getStatusBadgeClass(request.status)}`}
-                              >
-                                {request.status}
-                              </span>
+                            <div className="ra-admin-badges">
+                              {request.priority && <StatusBadge label={request.priority} />}
+                              <StatusBadge label={request.status} />
                             </div>
                           </div>
 
-                          <div className="admin-detail-grid">
-                            <p><strong>Phone:</strong> {request.phoneNumber || "N/A"}</p>
-                            <p><strong>Vehicle No:</strong> {request.vehicleNumber || "N/A"}</p>
-                            <p><strong>Vehicle:</strong> {formatVehicle(request)}</p>
-                            <p><strong>Location:</strong> {request.location || "Not provided"}</p>
-                            <p>
-                              <strong>Requested At:</strong>{" "}
-                              {request.createdAt
-                                ? new Date(request.createdAt).toLocaleString()
-                                : "Not available"}
-                            </p>
+                          <div className="ra-admin-details">
+                            <div>
+                              <span className="ra-kv-label">Phone</span>
+                              <span className="ra-kv-value">{request.phoneNumber || "N/A"}</span>
+                            </div>
+                            <div>
+                              <span className="ra-kv-label">Registration No</span>
+                              <span className="ra-kv-value ra-mono">{request.vehicleNumber || "N/A"}</span>
+                            </div>
+                            <div>
+                              <span className="ra-kv-label">Vehicle</span>
+                              <span className="ra-kv-value">{formatVehicle(request)}</span>
+                            </div>
+                            <div>
+                              <span className="ra-kv-label">Location</span>
+                              <span className="ra-kv-value">{request.location || "Not provided"}</span>
+                            </div>
+                            <div>
+                              <span className="ra-kv-label">Requested At</span>
+                              <span className="ra-kv-value ra-tabular">
+                                {request.createdAt
+                                  ? new Date(request.createdAt).toLocaleString()
+                                  : "Not available"}
+                              </span>
+                            </div>
                             {request.serviceTime && (
-                              <p><strong>Service Time:</strong> {request.serviceTime}</p>
+                              <div>
+                                <span className="ra-kv-label">Service Time</span>
+                                <span className="ra-kv-value">{request.serviceTime}</span>
+                              </div>
                             )}
                           </div>
 
-                          <div className="admin-description-box">
-                            <p>
-                              <strong>Problem Description:</strong>{" "}
-                              {request.problemDescription || "No details provided."}
-                            </p>
-                          </div>
+                          <p className="ra-admin-desc">
+                            <strong style={{ color: "var(--ra-text)" }}>Issue:</strong>{" "}
+                            {request.problemDescription || "No details provided."}
+                          </p>
 
                           {request.lastDeclinedAt && request.status === "Pending" && (
-                            <p className="admin-hint" style={{ color: "#b91c1c" }}>
+                            <Alert variant="warning">
                               Previously declined by mechanic
-                              {request.lastDeclinedReason ? `: ${request.lastDeclinedReason}` : ""}. Ready for reassignment.
-                            </p>
+                              {request.lastDeclinedReason ? `: ${request.lastDeclinedReason}` : ""}.
+                              Ready for reassignment.
+                            </Alert>
                           )}
 
                           {request.status === "Cancelled" && (
-                            <p className="admin-hint" style={{ color: "#b91c1c" }}>
-                              Cancelled{request.cancelledByRole ? ` by ${request.cancelledByRole}` : ""}
+                            <Alert variant="error">
+                              Cancelled
+                              {request.cancelledByRole ? ` by ${request.cancelledByRole}` : ""}
                               {request.cancellationReason ? `: ${request.cancellationReason}` : ""}.
-                            </p>
+                            </Alert>
                           )}
 
-                          {(buildOpenStreetMapUrl({
-                            latitude: request.latitude,
-                            longitude: request.longitude,
-                            address: request.location
-                          }) ||
-                            (request.hasPhoto && request.photoUrl)) && (
-                            <div style={{ display: "flex", gap: "12px", flexWrap: "wrap", marginBottom: "10px" }}>
-                              {buildOpenStreetMapUrl({
-                                latitude: request.latitude,
-                                longitude: request.longitude,
-                                address: request.location
-                              }) && (
+                          {(mapUrl || (request.hasPhoto && request.photoUrl)) && (
+                            <div className="ra-req-links">
+                              {mapUrl && (
                                 <a
-                                  href={buildOpenStreetMapUrl({
-                                    latitude: request.latitude,
-                                    longitude: request.longitude,
-                                    address: request.location
-                                  })}
+                                  href={mapUrl}
                                   target="_blank"
                                   rel="noopener noreferrer"
-                                  style={{ fontSize: "13px", fontWeight: 600, color: "#1d4ed8" }}
+                                  className="ra-link-inline"
                                 >
                                   Open on Map
+                                  <IconExternalLink size={13} />
                                 </a>
                               )}
                               {request.hasPhoto && request.photoUrl && (
@@ -771,8 +854,9 @@ function AdminDashboard() {
                                   href={getApiUrl(request.photoUrl)}
                                   target="_blank"
                                   rel="noopener noreferrer"
-                                  style={{ fontSize: "13px", fontWeight: 600, color: "#1d4ed8" }}
+                                  className="ra-link-inline"
                                 >
+                                  <IconCamera size={14} />
                                   View Vehicle Photo
                                 </a>
                               )}
@@ -780,40 +864,43 @@ function AdminDashboard() {
                           )}
 
                           {request.assignedMechanicName && (
-                            <div className="admin-assigned-box">
+                            <div className="ra-admin-assigned">
                               <h4>Assigned Mechanic</h4>
-                              <div className="admin-detail-grid">
-                                <p><strong>Name:</strong> {request.assignedMechanicName}</p>
-                                <p>
-                                  <strong>Workshop:</strong>{" "}
-                                  {request.assignedMechanicWorkshop ||
-                                    assignedRecord?.workshopName ||
-                                    "N/A"}
-                                </p>
-                                <p>
-                                  <strong>Specialization:</strong>{" "}
-                                  {request.assignedMechanicSpecialization ||
-                                    assignedRecord?.specialization ||
-                                    "N/A"}
-                                </p>
-                                <p>
-                                  <strong>Phone:</strong>{" "}
-                                  {request.assignedMechanicPhone ||
-                                    assignedRecord?.phoneNumber ||
-                                    "N/A"}
-                                </p>
+                              <div className="ra-admin-details" style={{ border: "none", padding: 0 }}>
+                                <div>
+                                  <span className="ra-kv-label">Name</span>
+                                  <span className="ra-kv-value">{request.assignedMechanicName}</span>
+                                </div>
+                                <div>
+                                  <span className="ra-kv-label">Workshop</span>
+                                  <span className="ra-kv-value">
+                                    {request.assignedMechanicWorkshop || assignedRecord?.workshopName || "N/A"}
+                                  </span>
+                                </div>
+                                <div>
+                                  <span className="ra-kv-label">Specialization</span>
+                                  <span className="ra-kv-value">
+                                    {request.assignedMechanicSpecialization || assignedRecord?.specialization || "N/A"}
+                                  </span>
+                                </div>
+                                <div>
+                                  <span className="ra-kv-label">Phone</span>
+                                  <span className="ra-kv-value">
+                                    {request.assignedMechanicPhone || assignedRecord?.phoneNumber || "N/A"}
+                                  </span>
+                                </div>
                               </div>
                             </div>
                           )}
 
                           {isPending ? (
-                            <div className="admin-assign-box">
-                              <label htmlFor={`assign-${request.id}`}>
+                            <div className="ra-admin-assign-box">
+                              <label className="ra-label" htmlFor={`assign-${request.id}`}>
                                 Assign Approved Available Mechanic
                               </label>
                               <select
                                 id={`assign-${request.id}`}
-                                className="admin-select"
+                                className="ra-select"
                                 value={chosenMechanicId}
                                 onChange={(e) =>
                                   setSelectedMechanic((prev) => ({
@@ -845,14 +932,14 @@ function AdminDashboard() {
                               </select>
 
                               {approvedMechanics.length > 0 && availableMechanics.length === 0 && (
-                                <p className="admin-hint">
+                                <p className="ra-admin-hint">
                                   All approved mechanics are currently assigned to active jobs.
                                 </p>
                               )}
 
                               <button
                                 type="button"
-                                className="admin-btn admin-btn-primary"
+                                className="ra-btn ra-btn-primary"
                                 onClick={() => assignMechanic(request.id)}
                                 disabled={!canAssign}
                               >
@@ -862,18 +949,18 @@ function AdminDashboard() {
                               </button>
                             </div>
                           ) : (
-                            <p className="admin-hint">
+                            <p className="ra-admin-hint">
                               {request.status === "Completed"
                                 ? `Completed${request.completedAt ? ` on ${new Date(request.completedAt).toLocaleString()}` : ""}. Assignment is locked.`
                                 : `This request is ${request.status.toLowerCase()} and cannot be reassigned.`}
                             </p>
                           )}
 
-                          <div className="admin-card-actions">
+                          <div className="ra-admin-actions">
                             {!["Completed", "Cancelled"].includes(request.status) && (
                               <button
                                 type="button"
-                                className="admin-btn admin-btn-secondary"
+                                className="ra-btn ra-btn-secondary ra-btn-sm"
                                 onClick={() => {
                                   setCancelTarget(request);
                                   setCancelReason("");
@@ -885,7 +972,7 @@ function AdminDashboard() {
                             )}
                             <button
                               type="button"
-                              className="admin-btn admin-btn-outline-danger"
+                              className="ra-btn ra-btn-outline-danger ra-btn-sm"
                               onClick={() => setDeleteTarget(request)}
                               disabled={busyAction === `delete-${request.id}`}
                             >
@@ -900,18 +987,15 @@ function AdminDashboard() {
               </section>
             )}
 
-            {/* Mechanic Applications Tab */}
             {activeTab === "applications" && (
               <section role="tabpanel" aria-label="Mechanic applications">
-                <div className="admin-toolbar">
-                  <div className="filter-group" aria-label="Filter applications by status">
+                <div className="ra-admin-toolbar">
+                  <div className="ra-tabs" aria-label="Filter applications by status">
                     {APPLICATION_FILTERS.map((filter) => (
                       <button
                         key={filter}
                         type="button"
-                        className={`filter-chip ${
-                          applicationFilter === filter ? "filter-chip-active" : ""
-                        }`}
+                        className={`ra-tab ${applicationFilter === filter ? "ra-tab-active" : ""}`}
                         onClick={() => setApplicationFilter(filter)}
                       >
                         {filter}
@@ -921,12 +1005,14 @@ function AdminDashboard() {
                 </div>
 
                 {!loadedDatasets.applications && loadErrors.applications ? (
-                  <div className="admin-empty-state" role="alert">
+                  <div className="ra-empty" role="alert">
+                    <div className="ra-empty-icon"><IconInbox size={20} /></div>
                     <h3>Unable to load mechanic applications</h3>
                     <p>{loadErrors.applications}</p>
                   </div>
                 ) : loadedDatasets.applications && filteredApplications.length === 0 ? (
-                  <div className="admin-empty-state">
+                  <div className="ra-empty">
+                    <div className="ra-empty-icon"><IconInbox size={20} /></div>
                     <h3>No mechanic applications found</h3>
                     <p>
                       {applications.length === 0
@@ -935,11 +1021,11 @@ function AdminDashboard() {
                     </p>
                   </div>
                 ) : (
-                  <div className="admin-grid">
+                  <div className="ra-admin-grid">
                     {filteredApplications.map((application) => {
                       const approvedInfo =
                         application.status === "Approved"
-                          ? approvedMechanicById.get(application.id)
+                          ? approvedMechanicById.get(application.mechanicId ?? application.id)
                           : null;
                       const isAvailable = approvedInfo
                         ? approvedInfo.available !== false
@@ -948,62 +1034,77 @@ function AdminDashboard() {
                       const isRejecting = busyAction === `reject-${application.id}`;
 
                       return (
-                        <article className="admin-card" key={application.id}>
-                          <div className="admin-card-header">
+                        <article className="ra-admin-card" key={application.id}>
+                          <div className="ra-admin-card-head">
                             <div>
-                              <h3 className="admin-card-title">{application.fullName}</h3>
-                              <p className="admin-card-meta">
-                                Application #{application.id} • {application.workshopName}
-                              </p>
+                              <h3>{application.fullName}</h3>
+                              <div className="ra-meta-row">
+                                <span className="ra-mono">Application #{application.id}</span>
+                                <span className="ra-meta-sep" aria-hidden="true">·</span>
+                                <span>{application.workshopName}</span>
+                              </div>
                             </div>
 
-                            <div className="admin-badges">
-                              <span
-                                className={`admin-badge ${getStatusBadgeClass(application.status)}`}
-                              >
-                                {application.status}
-                              </span>
+                            <div className="ra-admin-badges">
+                              <StatusBadge label={application.status} />
                               {application.status === "Approved" && (
-                                <span
-                                  className={`admin-badge ${
-                                    isAvailable ? "badge-available" : "badge-busy"
-                                  }`}
-                                >
-                                  {isAvailable ? "Available" : "On Active Job"}
-                                </span>
+                                <StatusBadge
+                                  label={isAvailable ? "Available" : "On Active Job"}
+                                  variant={isAvailable ? "available" : "busy"}
+                                />
                               )}
                             </div>
                           </div>
 
-                          <div className="admin-detail-grid">
-                            <p><strong>Phone:</strong> {application.phoneNumber}</p>
-                            <p><strong>Email:</strong> {application.email}</p>
-                            <p><strong>Workshop:</strong> {application.workshopName}</p>
-                            <p><strong>Experience:</strong> {application.experience} Years</p>
-                            <p><strong>Specialization:</strong> {application.specialization}</p>
+                          <div className="ra-admin-details">
+                            <div>
+                              <span className="ra-kv-label">Phone</span>
+                              <span className="ra-kv-value">{application.phoneNumber}</span>
+                            </div>
+                            <div>
+                              <span className="ra-kv-label">Email</span>
+                              <span className="ra-kv-value">{application.email}</span>
+                            </div>
+                            <div>
+                              <span className="ra-kv-label">Workshop</span>
+                              <span className="ra-kv-value">{application.workshopName}</span>
+                            </div>
+                            <div>
+                              <span className="ra-kv-label">Experience</span>
+                              <span className="ra-kv-value ra-tabular">
+                                {application.experience} Years
+                              </span>
+                            </div>
+                            <div>
+                              <span className="ra-kv-label">Specialization</span>
+                              <span className="ra-kv-value">{application.specialization}</span>
+                            </div>
                             {application.status === "Approved" && (
-                              <p>
-                                <strong>Completed Jobs:</strong>{" "}
-                                {approvedInfo?.totalJobs ?? application.totalJobs ?? 0}
-                              </p>
+                              <div>
+                                <span className="ra-kv-label">Completed Jobs</span>
+                                <span className="ra-kv-value ra-tabular">
+                                  {approvedInfo?.totalJobs ?? application.totalJobs ?? 0}
+                                </span>
+                              </div>
                             )}
                           </div>
 
-                          <div className="admin-description-box">
-                            <p><strong>Address:</strong> {application.address}</p>
-                          </div>
+                          <p className="ra-admin-desc">
+                            <strong style={{ color: "var(--ra-text)" }}>Address:</strong>{" "}
+                            {application.address}
+                          </p>
 
                           {application.reviewedAt && (
-                            <p className="admin-hint">
+                            <p className="ra-admin-hint ra-tabular">
                               Reviewed on {new Date(application.reviewedAt).toLocaleString()}
                             </p>
                           )}
 
                           {application.status === "Pending" && (
-                            <div className="admin-card-actions">
+                            <div className="ra-admin-actions">
                               <button
                                 type="button"
-                                className="admin-btn admin-btn-success"
+                                className="ra-btn ra-btn-success"
                                 onClick={() => approveMechanic(application.id)}
                                 disabled={isApproving || isRejecting}
                               >
@@ -1011,7 +1112,7 @@ function AdminDashboard() {
                               </button>
                               <button
                                 type="button"
-                                className="admin-btn admin-btn-danger"
+                                className="ra-btn ra-btn-outline-danger"
                                 onClick={() => rejectMechanic(application.id)}
                                 disabled={isApproving || isRejecting}
                               >
@@ -1027,79 +1128,122 @@ function AdminDashboard() {
               </section>
             )}
 
-            {/* Service Directory Tab */}
             {activeTab === "directory" && (
               <section role="tabpanel" aria-label="Service directory">
-                <form className="admin-card" onSubmit={handleSaveDirectoryEntry} style={{ marginBottom: "24px" }}>
-                  <h3 className="admin-card-title" style={{ marginBottom: "14px" }}>
-                    {directoryForm.id ? `Edit Directory Entry #${directoryForm.id}` : "Add Directory Entry"}
-                  </h3>
-                  <div className="admin-detail-grid" style={{ gap: "12px" }}>
-                    <input
-                      type="text"
-                      className="search-box"
-                      placeholder="Business / Hub Name *"
-                      value={directoryForm.name}
-                      onChange={(e) => setDirectoryForm((prev) => ({ ...prev, name: e.target.value }))}
-                      required
-                    />
-                    <select
-                      className="admin-select"
-                      value={directoryForm.category}
-                      onChange={(e) => setDirectoryForm((prev) => ({ ...prev, category: e.target.value }))}
-                    >
-                      {DIRECTORY_CATEGORIES.map((cat) => (
-                        <option key={cat} value={cat}>{cat}</option>
-                      ))}
-                    </select>
-                    <input
-                      type="text"
-                      className="search-box"
-                      placeholder="Address *"
-                      value={directoryForm.address}
-                      onChange={(e) => setDirectoryForm((prev) => ({ ...prev, address: e.target.value }))}
-                      required
-                    />
-                    <input
-                      type="text"
-                      className="search-box"
-                      placeholder="Phone (optional)"
-                      value={directoryForm.phone}
-                      onChange={(e) => setDirectoryForm((prev) => ({ ...prev, phone: e.target.value }))}
-                    />
-                    <input
-                      type="text"
-                      className="search-box"
-                      placeholder="Hours (optional, e.g., 24/7)"
-                      value={directoryForm.hours}
-                      onChange={(e) => setDirectoryForm((prev) => ({ ...prev, hours: e.target.value }))}
-                    />
-                    <input
-                      type="text"
-                      className="search-box"
-                      placeholder="Description (optional)"
-                      value={directoryForm.description}
-                      onChange={(e) => setDirectoryForm((prev) => ({ ...prev, description: e.target.value }))}
-                    />
-                    <input
-                      type="number"
-                      step="any"
-                      className="search-box"
-                      placeholder="Latitude (optional)"
-                      value={directoryForm.latitude}
-                      onChange={(e) => setDirectoryForm((prev) => ({ ...prev, latitude: e.target.value }))}
-                    />
-                    <input
-                      type="number"
-                      step="any"
-                      className="search-box"
-                      placeholder="Longitude (optional)"
-                      value={directoryForm.longitude}
-                      onChange={(e) => setDirectoryForm((prev) => ({ ...prev, longitude: e.target.value }))}
-                    />
+                <form
+                  className="ra-card ra-admin-dir-form"
+                  onSubmit={handleSaveDirectoryEntry}
+                >
+                  <div className="ra-form-card-head" style={{ marginBottom: "18px", paddingBottom: "12px", borderBottom: "1px solid var(--ra-border-subtle)" }}>
+                    <h2 style={{ fontSize: "18px" }}>
+                      {directoryForm.id
+                        ? `Edit Directory Entry #${directoryForm.id}`
+                        : "Add Service Directory Entry"}
+                    </h2>
+                    <p style={{ fontSize: "13.5px", color: "var(--ra-text-secondary)" }}>
+                      Manage public workshops, fuel points, EV charging hubs, and towing providers.
+                    </p>
                   </div>
-                  <div style={{ display: "flex", gap: "18px", flexWrap: "wrap", margin: "12px 0" }}>
-                    <label style={{ fontSize: "14px", display: "flex", alignItems: "center", gap: "6px" }}>
+
+                  <div className="ra-admin-dir-grid">
+                    <div className="ra-field">
+                      <label className="ra-label" htmlFor="dir-name">Business / Hub Name *</label>
+                      <input
+                        id="dir-name"
+                        type="text"
+                        className="ra-input"
+                        placeholder="e.g., Central Auto Hub"
+                        value={directoryForm.name}
+                        onChange={(e) => setDirectoryForm((prev) => ({ ...prev, name: e.target.value }))}
+                        required
+                      />
+                    </div>
+                    <div className="ra-field">
+                      <label className="ra-label" htmlFor="dir-category">Category</label>
+                      <select
+                        id="dir-category"
+                        className="ra-select"
+                        value={directoryForm.category}
+                        onChange={(e) => setDirectoryForm((prev) => ({ ...prev, category: e.target.value }))}
+                      >
+                        {DIRECTORY_CATEGORIES.map((cat) => (
+                          <option key={cat} value={cat}>{cat}</option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="ra-field">
+                      <label className="ra-label" htmlFor="dir-address">Address *</label>
+                      <input
+                        id="dir-address"
+                        type="text"
+                        className="ra-input"
+                        placeholder="Street address or landmark"
+                        value={directoryForm.address}
+                        onChange={(e) => setDirectoryForm((prev) => ({ ...prev, address: e.target.value }))}
+                        required
+                      />
+                    </div>
+                    <div className="ra-field">
+                      <label className="ra-label" htmlFor="dir-phone">Phone (optional)</label>
+                      <input
+                        id="dir-phone"
+                        type="text"
+                        className="ra-input"
+                        placeholder="Contact number"
+                        value={directoryForm.phone}
+                        onChange={(e) => setDirectoryForm((prev) => ({ ...prev, phone: e.target.value }))}
+                      />
+                    </div>
+                    <div className="ra-field">
+                      <label className="ra-label" htmlFor="dir-hours">Hours (optional)</label>
+                      <input
+                        id="dir-hours"
+                        type="text"
+                        className="ra-input"
+                        placeholder="e.g., 24/7 or 8:00 AM – 9:00 PM"
+                        value={directoryForm.hours}
+                        onChange={(e) => setDirectoryForm((prev) => ({ ...prev, hours: e.target.value }))}
+                      />
+                    </div>
+                    <div className="ra-field">
+                      <label className="ra-label" htmlFor="dir-desc">Description (optional)</label>
+                      <input
+                        id="dir-desc"
+                        type="text"
+                        className="ra-input"
+                        placeholder="Brief summary of services offered"
+                        value={directoryForm.description}
+                        onChange={(e) => setDirectoryForm((prev) => ({ ...prev, description: e.target.value }))}
+                      />
+                    </div>
+                    <div className="ra-field">
+                      <label className="ra-label" htmlFor="dir-lat">Latitude (optional)</label>
+                      <input
+                        id="dir-lat"
+                        type="number"
+                        step="any"
+                        className="ra-input ra-mono"
+                        placeholder="e.g., 13.0827"
+                        value={directoryForm.latitude}
+                        onChange={(e) => setDirectoryForm((prev) => ({ ...prev, latitude: e.target.value }))}
+                      />
+                    </div>
+                    <div className="ra-field">
+                      <label className="ra-label" htmlFor="dir-lng">Longitude (optional)</label>
+                      <input
+                        id="dir-lng"
+                        type="number"
+                        step="any"
+                        className="ra-input ra-mono"
+                        placeholder="e.g., 80.2707"
+                        value={directoryForm.longitude}
+                        onChange={(e) => setDirectoryForm((prev) => ({ ...prev, longitude: e.target.value }))}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="ra-admin-dir-checks">
+                    <label className="ra-checkbox-label">
                       <input
                         type="checkbox"
                         checked={directoryForm.isDemo}
@@ -1107,7 +1251,7 @@ function AdminDashboard() {
                       />
                       Mark as Demo Listing
                     </label>
-                    <label style={{ fontSize: "14px", display: "flex", alignItems: "center", gap: "6px" }}>
+                    <label className="ra-checkbox-label">
                       <input
                         type="checkbox"
                         checked={directoryForm.active}
@@ -1116,10 +1260,11 @@ function AdminDashboard() {
                       Visible in Public Directory
                     </label>
                   </div>
-                  <div className="admin-card-actions">
+
+                  <div className="ra-admin-actions" style={{ borderTop: "none", paddingTop: 0 }}>
                     <button
                       type="submit"
-                      className="admin-btn admin-btn-primary"
+                      className="ra-btn ra-btn-primary"
                       disabled={busyAction === "save-directory"}
                     >
                       {busyAction === "save-directory"
@@ -1131,7 +1276,7 @@ function AdminDashboard() {
                     {directoryForm.id && (
                       <button
                         type="button"
-                        className="admin-btn admin-btn-secondary"
+                        className="ra-btn ra-btn-secondary"
                         onClick={resetDirectoryForm}
                       >
                         Cancel Edit
@@ -1141,40 +1286,47 @@ function AdminDashboard() {
                 </form>
 
                 {!loadedDatasets.directory && loadErrors.directory ? (
-                  <div className="admin-empty-state" role="alert">
+                  <div className="ra-empty" role="alert">
+                    <div className="ra-empty-icon"><IconInbox size={20} /></div>
                     <h3>Unable to load service directory</h3>
                     <p>{loadErrors.directory}</p>
                   </div>
                 ) : loadedDatasets.directory && directoryEntries.length === 0 ? (
-                  <div className="admin-empty-state">
+                  <div className="ra-empty">
+                    <div className="ra-empty-icon"><IconInbox size={20} /></div>
                     <h3>No directory entries yet</h3>
                     <p>Add verified local workshops, fuel stations, or EV charging hubs above.</p>
                   </div>
                 ) : (
-                  <div className="admin-grid">
+                  <div className="ra-admin-grid">
                     {directoryEntries.map((entry) => (
-                      <article className="admin-card" key={entry.id}>
-                        <div className="admin-card-header">
+                      <article className="ra-admin-card" key={entry.id}>
+                        <div className="ra-admin-card-head">
                           <div>
-                            <h3 className="admin-card-title">{entry.name}</h3>
-                            <p className="admin-card-meta">{entry.category}</p>
+                            <h3>{entry.name}</h3>
+                            <p className="ra-admin-hint">{entry.category}</p>
                           </div>
-                          <div className="admin-badges">
-                            {entry.isDemo && (
-                              <span className="admin-badge badge-pending">Demo</span>
-                            )}
-                            <span className={`admin-badge ${entry.active ? "badge-approved" : "badge-rejected"}`}>
-                              {entry.active ? "Active" : "Hidden"}
-                            </span>
+                          <div className="ra-admin-badges">
+                            {entry.isDemo && <StatusBadge label="Demo" />}
+                            <StatusBadge label={entry.active ? "Active" : "Hidden"} />
                           </div>
                         </div>
-                        <p>{entry.address}</p>
-                        {entry.hours && <p className="admin-hint">{entry.hours}</p>}
-                        {entry.phone && <p className="admin-hint">Phone: {entry.phone}</p>}
-                        <div className="admin-card-actions">
+
+                        <p className="ra-admin-desc">{entry.address}</p>
+                        {(entry.hours || entry.phone) && (
+                          <div className="ra-meta-row">
+                            {entry.hours && <span>{entry.hours}</span>}
+                            {entry.hours && entry.phone && (
+                              <span className="ra-meta-sep" aria-hidden="true">·</span>
+                            )}
+                            {entry.phone && <span>Phone: {entry.phone}</span>}
+                          </div>
+                        )}
+
+                        <div className="ra-admin-actions">
                           <button
                             type="button"
-                            className="admin-btn admin-btn-secondary"
+                            className="ra-btn ra-btn-secondary ra-btn-sm"
                             onClick={() =>
                               setDirectoryForm({
                                 id: entry.id,
@@ -1195,7 +1347,7 @@ function AdminDashboard() {
                           </button>
                           <button
                             type="button"
-                            className="admin-btn admin-btn-outline-danger"
+                            className="ra-btn ra-btn-outline-danger ra-btn-sm"
                             onClick={() => handleDeleteDirectoryEntry(entry.id)}
                             disabled={busyAction === `del-dir-${entry.id}`}
                           >
@@ -1211,95 +1363,105 @@ function AdminDashboard() {
           </>
         )}
 
-        {/* In-page cancel confirmation modal */}
-        {cancelTarget && (
-          <div
-            className="admin-modal-backdrop"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="cancel-modal-title"
-          >
-            <div className="admin-modal">
-              <h3 id="cancel-modal-title">Cancel Request #{cancelTarget.id}?</h3>
-              <p>
-                Cancel <strong>{cancelTarget.customerName}</strong>'s request?
+        <ConfirmModal
+          open={Boolean(cancelTarget)}
+          title={cancelTarget ? `Cancel Request #${cancelTarget.id}?` : ""}
+          titleId="cancel-modal-title"
+          onClose={() => {
+            setCancelTarget(null);
+            setCancelReason("");
+          }}
+          actions={
+            <>
+              <button
+                type="button"
+                className="ra-btn ra-btn-secondary"
+                onClick={() => {
+                  setCancelTarget(null);
+                  setCancelReason("");
+                }}
+              >
+                Keep Request
+              </button>
+              <button
+                type="button"
+                className="ra-btn ra-btn-danger"
+                onClick={confirmCancelRequest}
+                disabled={cancelTarget && busyAction === `cancel-${cancelTarget.id}`}
+              >
+                {cancelTarget && busyAction === `cancel-${cancelTarget.id}`
+                  ? "Cancelling..."
+                  : "Confirm Cancel"}
+              </button>
+            </>
+          }
+        >
+          {cancelTarget && (
+            <>
+              <p style={{ marginBottom: "12px" }}>
+                Cancel <strong>{cancelTarget.customerName}</strong>&apos;s request?
                 {cancelTarget.assignedMechanicName
                   ? ` ${cancelTarget.assignedMechanicName} will be released back to available status.`
                   : ""}
               </p>
-              <textarea
-                rows={3}
-                placeholder="Optional cancellation reason"
-                value={cancelReason}
-                onChange={(e) => setCancelReason(e.target.value)}
-                style={{ width: "100%", padding: "10px", borderRadius: "8px", border: "1px solid #cbd5e1", margin: "10px 0 14px" }}
-              />
-              <div className="admin-modal-actions">
-                <button
-                  type="button"
-                  className="admin-btn admin-btn-secondary"
-                  onClick={() => {
-                    setCancelTarget(null);
-                    setCancelReason("");
-                  }}
-                >
-                  Keep Request
-                </button>
-                <button
-                  type="button"
-                  className="admin-btn admin-btn-danger"
-                  onClick={confirmCancelRequest}
-                  disabled={busyAction === `cancel-${cancelTarget.id}`}
-                >
-                  {busyAction === `cancel-${cancelTarget.id}` ? "Cancelling..." : "Confirm Cancel"}
-                </button>
+              <div className="ra-field">
+                <label className="ra-label" htmlFor="admin-cancel-reason">
+                  Optional cancellation reason
+                </label>
+                <textarea
+                  id="admin-cancel-reason"
+                  className="ra-textarea"
+                  rows={3}
+                  placeholder="Optional reason for cancelling this request"
+                  value={cancelReason}
+                  onChange={(e) => setCancelReason(e.target.value)}
+                />
               </div>
-            </div>
-          </div>
-        )}
+            </>
+          )}
+        </ConfirmModal>
 
-        {/* In-page confirmation modal (replaces window.confirm) */}
-        {deleteTarget && (
-          <div
-            className="admin-modal-backdrop"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="delete-modal-title"
-          >
-            <div className="admin-modal">
-              <h3 id="delete-modal-title">Delete Request #{deleteTarget.id}?</h3>
-              <p>
-                Are you sure you want to permanently remove{" "}
-                <strong>{deleteTarget.customerName}</strong>'s{" "}
-                {deleteTarget.problemType || "roadside assistance"} request?
-                {deleteTarget.assignedMechanicName
-                  ? ` If this job is still active, ${deleteTarget.assignedMechanicName} will be marked available again.`
-                  : ""}
-              </p>
-              <div className="admin-modal-actions">
-                <button
-                  type="button"
-                  className="admin-btn admin-btn-secondary"
-                  onClick={() => setDeleteTarget(null)}
-                  disabled={busyAction === `delete-${deleteTarget.id}`}
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  className="admin-btn admin-btn-danger"
-                  onClick={confirmDeleteRequest}
-                  disabled={busyAction === `delete-${deleteTarget.id}`}
-                >
-                  {busyAction === `delete-${deleteTarget.id}`
-                    ? "Deleting..."
-                    : "Confirm Delete"}
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
+        <ConfirmModal
+          open={Boolean(deleteTarget)}
+          title={deleteTarget ? `Delete Request #${deleteTarget.id}?` : ""}
+          titleId="delete-modal-title"
+          onClose={() => setDeleteTarget(null)}
+          actions={
+            <>
+              <button
+                type="button"
+                className="ra-btn ra-btn-secondary"
+                onClick={() => setDeleteTarget(null)}
+                disabled={deleteTarget && busyAction === `delete-${deleteTarget.id}`}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="ra-btn ra-btn-danger"
+                onClick={confirmDeleteRequest}
+                disabled={deleteTarget && busyAction === `delete-${deleteTarget.id}`}
+              >
+                {deleteTarget && busyAction === `delete-${deleteTarget.id}`
+                  ? "Deleting..."
+                  : "Confirm Delete"}
+              </button>
+            </>
+          }
+        >
+          {deleteTarget && (
+            <p>
+              Are you sure you want to permanently remove{" "}
+              <strong>{deleteTarget.customerName}</strong>&apos;s{" "}
+              {deleteTarget.problemType || "roadside assistance"} request?
+              {deleteTarget.assignedMechanicName
+                ? ` If this job is still active, ${deleteTarget.assignedMechanicName} will be marked available again.`
+                : ""}
+            </p>
+          )}
+        </ConfirmModal>
       </main>
+      <Footer />
     </div>
   );
 }

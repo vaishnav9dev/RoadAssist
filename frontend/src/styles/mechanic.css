@@ -1,353 +1,99 @@
-.mech-page {
-  min-height: 100vh;
-  background: linear-gradient(135deg, #eff6ff, #dbeafe);
-}
-
-.mech-container {
-  max-width: 1180px;
-  margin: 0 auto;
-  padding: 36px 24px 64px;
-}
-
-.mech-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-end;
-  gap: 16px;
-  flex-wrap: wrap;
-  margin-bottom: 24px;
-}
-
-.mech-header h1 {
-  color: #1e3a8a;
-  font-size: 34px;
-  margin-bottom: 6px;
-}
-
-.mech-subtitle {
-  color: #475569;
-  font-size: 15px;
-}
-
-.mech-header-actions {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-
-.mech-availability-pill {
-  padding: 8px 16px;
-  border-radius: 999px;
-  font-size: 13px;
-  font-weight: 700;
-}
-
-.mech-avail-yes {
-  background: #dcfce7;
-  color: #15803d;
-}
-
-.mech-avail-busy {
-  background: #fee2e2;
-  color: #b91c1c;
-}
-
-.mech-alert {
-  padding: 14px 18px;
-  border-radius: 12px;
-  margin-bottom: 18px;
-  font-size: 14px;
-  font-weight: 500;
-}
-
-.mech-alert-error {
-  background: #fef2f2;
-  color: #b91c1c;
-  border: 1px solid #fecaca;
-}
-
-.mech-alert-success {
-  background: #f0fdf4;
-  color: #15803d;
-  border: 1px solid #bbf7d0;
-}
-
-.mech-kpis {
+.ra-mech-kpis {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 16px;
-  margin-bottom: 24px;
+  gap: var(--ra-space-4);
+  margin-bottom: var(--ra-space-6);
 }
 
-.mech-kpi-card {
-  background: white;
-  border-radius: 16px;
-  padding: 20px;
-  border: 1px solid #e2e8f0;
-  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.05);
-}
-
-.mech-kpi-card h3 {
-  font-size: 13px;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: #64748b;
-  margin-bottom: 6px;
-}
-
-.mech-kpi-val {
-  font-size: 28px;
-  font-weight: 800;
-  color: #1e3a8a;
-}
-
-.mech-tabs {
+.ra-mech-toolbar {
   display: flex;
-  gap: 10px;
-  margin-bottom: 20px;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ra-space-4);
   flex-wrap: wrap;
+  margin-bottom: var(--ra-space-5);
 }
 
-.mech-tab {
-  padding: 10px 18px;
-  border-radius: 10px;
-  border: 1px solid #cbd5e1;
-  background: white;
-  color: #334155;
-  font-size: 14px;
-  font-weight: 700;
-  cursor: pointer;
-}
-
-.mech-tab-active {
-  background: #1e3a8a;
-  color: white;
-  border-color: #1e3a8a;
-}
-
-.mech-state-card {
-  background: white;
-  border-radius: 16px;
-  padding: 40px 24px;
-  text-align: center;
-  border: 1px dashed #93c5fd;
-  color: #475569;
-}
-
-.mech-state-card h3 {
-  color: #1e3a8a;
-  margin-bottom: 8px;
-}
-
-.mech-grid {
+.ra-mech-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 20px;
+  gap: var(--ra-space-5);
 }
 
-.mech-card {
-  background: white;
-  border-radius: 18px;
-  padding: 24px;
-  border: 1px solid #e2e8f0;
-  box-shadow: 0 10px 25px rgba(15, 23, 42, 0.07);
+.ra-mech-card {
+  background: var(--ra-surface);
+  border: 1px solid var(--ra-border);
+  border-radius: var(--ra-radius-lg);
+  padding: var(--ra-space-6);
+  box-shadow: var(--ra-shadow-xs);
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: var(--ra-space-4);
 }
 
-.mech-card-top {
+.ra-mech-card-top {
   display: flex;
   justify-content: space-between;
   align-items: flex-start;
-  gap: 12px;
+  gap: var(--ra-space-3);
   flex-wrap: wrap;
 }
 
-.mech-card h2 {
-  color: #1e3a8a;
-  font-size: 19px;
-  margin: 0 0 4px;
-  text-align: left;
-}
-
-.mech-card-meta {
-  color: #64748b;
-  font-size: 13px;
-  margin: 0;
-}
-
-.mech-badge {
-  padding: 5px 12px;
-  border-radius: 999px;
-  color: white;
-  font-size: 12px;
+.ra-mech-card h2 {
+  font-size: 17px;
   font-weight: 700;
+  color: var(--ra-navy-900);
+  margin-bottom: 4px;
 }
 
-.mech-badge-pending { background: #f59e0b; }
-.mech-badge-assigned { background: #7c3aed; }
-.mech-badge-accepted { background: #2563eb; }
-.mech-badge-repairing { background: #ea580c; }
-.mech-badge-completed { background: #16a34a; }
-.mech-badge-cancelled { background: #dc2626; }
-
-.mech-detail-grid {
+.ra-mech-details {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px 16px;
-  font-size: 14px;
-  color: #334155;
+  gap: var(--ra-space-3) var(--ra-space-4);
+  padding: var(--ra-space-3) 0;
+  border-top: 1px solid var(--ra-border-subtle);
+  border-bottom: 1px solid var(--ra-border-subtle);
 }
 
-.mech-detail-grid p {
-  margin: 0;
-}
-
-.mech-desc-box {
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
-  border-radius: 12px;
-  padding: 12px 14px;
-  font-size: 14px;
-  color: #334155;
-}
-
-.mech-desc-box p {
-  margin: 0;
-}
-
-.mech-links {
+.ra-mech-desc {
   display: flex;
-  gap: 10px;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--ra-text-secondary);
+}
+
+.ra-mech-links {
+  display: flex;
+  align-items: center;
+  gap: var(--ra-space-4);
   flex-wrap: wrap;
 }
 
-.mech-link-btn {
-  display: inline-flex;
-  padding: 7px 12px;
-  border-radius: 8px;
-  background: #eff6ff;
-  color: #1d4ed8;
-  font-size: 13px;
-  font-weight: 600;
-  text-decoration: none;
-  border: 1px solid #bfdbfe;
-}
-
-.mech-actions {
+.ra-mech-actions {
   display: flex;
-  gap: 10px;
+  align-items: center;
+  gap: var(--ra-space-3);
   flex-wrap: wrap;
   margin-top: auto;
+  padding-top: var(--ra-space-3);
+  border-top: 1px solid var(--ra-border-subtle);
 }
 
-.mech-btn {
-  padding: 10px 16px;
-  border-radius: 10px;
-  border: none;
-  font-size: 14px;
-  font-weight: 700;
-  cursor: pointer;
-}
-
-.mech-btn:disabled {
-  opacity: 0.6;
-  cursor: not-allowed;
-}
-
-.mech-btn-primary {
-  background: #1e3a8a;
-  color: white;
-}
-
-.mech-btn-success {
-  background: #16a34a;
-  color: white;
-}
-
-.mech-btn-danger {
-  background: #dc2626;
-  color: white;
-}
-
-.mech-btn-secondary {
-  background: white;
-  color: #1e293b;
-  border: 1px solid #cbd5e1;
-}
-
-.mech-modal-backdrop {
-  position: fixed;
-  inset: 0;
-  background: rgba(15, 23, 42, 0.55);
-  display: grid;
-  place-items: center;
-  padding: 20px;
-  z-index: 2000;
-}
-
-.mech-modal {
-  background: white;
-  border-radius: 16px;
-  padding: 24px;
-  max-width: 460px;
-  width: 100%;
-  box-shadow: 0 20px 50px rgba(15, 23, 42, 0.25);
-}
-
-.mech-modal h3 {
-  color: #1e3a8a;
-  margin-bottom: 10px;
-}
-
-.mech-modal p {
-  color: #475569;
-  font-size: 14px;
-  margin-bottom: 14px;
-}
-
-.mech-modal label {
-  display: block;
-  font-size: 13px;
-  font-weight: 600;
-  color: #334155;
-  margin-bottom: 6px;
-}
-
-.mech-modal textarea {
-  width: 100%;
-  padding: 10px 12px;
-  border: 1px solid #cbd5e1;
-  border-radius: 10px;
-  font-size: 14px;
-  margin-bottom: 16px;
-}
-
-.mech-modal-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 10px;
-}
-
-@media (max-width: 900px) {
-  .mech-grid {
+@media (max-width: 960px) {
+  .ra-mech-grid {
     grid-template-columns: 1fr;
   }
 }
 
 @media (max-width: 640px) {
-  .mech-container {
-    padding: 24px 16px 48px;
-  }
-
-  .mech-header h1 {
-    font-size: 26px;
-  }
-
-  .mech-kpis,
-  .mech-detail-grid {
+  .ra-mech-kpis,
+  .ra-mech-details {
     grid-template-columns: 1fr;
+  }
+
+  .ra-mech-actions .ra-btn {
+    flex: 1 1 auto;
   }
 }

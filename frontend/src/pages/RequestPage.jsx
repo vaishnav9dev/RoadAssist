@@ -1,6 +1,9 @@
 import { useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import Navbar from "../components/Navbar";
+import Footer from "../components/Footer";
+import Alert from "../components/Alert";
+import { IconExternalLink, IconMapPin } from "../components/Icons";
 import { apiRequest } from "../services/api";
 import { useAuth } from "../context/AuthContext";
 import { buildOpenStreetMapUrl } from "../utils/maps";
@@ -229,205 +232,299 @@ function RequestPage() {
   });
 
   return (
-    <>
+    <div className="ra-page">
       <Navbar />
-      <div className="request-page">
-        <div className="request-container">
-          <h1>Request Roadside Assistance</h1>
-          <p className="request-subtitle">
-            Share your vehicle details and location so an administrator can assign an available approved mechanic.
-          </p>
-
-          {error && (
-            <div className="customer-alert customer-alert-error" role="alert">
-              {error}
+      <main className="ra-main">
+        <div className="ra-form-shell">
+          <header className="ra-page-header">
+            <div>
+              <h1>Request Roadside Assistance</h1>
+              <p className="ra-page-subtitle">
+                Share your vehicle details and location so an administrator can
+                assign an available approved mechanic.
+              </p>
             </div>
-          )}
+            <Link to="/customer" className="ra-btn ra-btn-secondary ra-btn-sm">
+              Back to Dashboard
+            </Link>
+          </header>
 
-          {info && (
-            <div className="customer-alert customer-alert-success" role="status">
-              {info}
-            </div>
-          )}
+          <Alert variant="error">{error}</Alert>
+          <Alert variant="success">{info}</Alert>
 
-          <form onSubmit={handleSubmit}>
-            <section className="form-section">
-              <h2>Contact Information</h2>
-              <label htmlFor="req-name">Full Name *</label>
-              <input
-                id="req-name"
-                type="text"
-                placeholder="Customer Name"
-                value={customerName}
-                onChange={(e) => setCustomerName(e.target.value)}
-                required
-              />
+          <form className="ra-form-stack" onSubmit={handleSubmit}>
+            <section className="ra-form-card">
+              <div className="ra-form-card-head">
+                <h2>Contact Information</h2>
+                <p>Used by the assigned mechanic to reach you on arrival.</p>
+              </div>
+              <div className="ra-form-grid-2">
+                <div className="ra-field">
+                  <label className="ra-label" htmlFor="req-name">
+                    Full Name *
+                  </label>
+                  <input
+                    id="req-name"
+                    className="ra-input"
+                    type="text"
+                    placeholder="Customer Name"
+                    value={customerName}
+                    onChange={(e) => setCustomerName(e.target.value)}
+                    required
+                  />
+                </div>
 
-              <label htmlFor="req-phone">Phone Number (10 digits) *</label>
-              <input
-                id="req-phone"
-                type="tel"
-                placeholder="10-digit mobile number"
-                maxLength={10}
-                value={phoneNumber}
-                onChange={(e) => setPhoneNumber(e.target.value)}
-                required
-              />
+                <div className="ra-field">
+                  <label className="ra-label" htmlFor="req-phone">
+                    Phone Number (10 digits) *
+                  </label>
+                  <input
+                    id="req-phone"
+                    className="ra-input"
+                    type="tel"
+                    placeholder="10-digit mobile number"
+                    maxLength={10}
+                    value={phoneNumber}
+                    onChange={(e) => setPhoneNumber(e.target.value)}
+                    required
+                  />
+                </div>
+              </div>
             </section>
 
-            <section className="form-section">
-              <h2>Vehicle Details</h2>
-              <label htmlFor="req-vtype">Vehicle Type *</label>
-              <select
-                id="req-vtype"
-                value={vehicleType}
-                onChange={(e) => setVehicleType(e.target.value)}
-                required
-              >
-                <option value="Bike">Bike</option>
-                <option value="Car">Car</option>
-                <option value="Scooter">Scooter</option>
-                <option value="EV Bike">EV Bike</option>
-                <option value="EV Car">EV Car</option>
-                <option value="Truck">Truck</option>
-                <option value="Bus">Bus</option>
-              </select>
+            <section className="ra-form-card">
+              <div className="ra-form-card-head">
+                <h2>Vehicle Details</h2>
+                <p>Helps the mechanic carry the right tools and parts.</p>
+              </div>
+              <div className="ra-form-grid-2">
+                <div className="ra-field">
+                  <label className="ra-label" htmlFor="req-vtype">
+                    Vehicle Type *
+                  </label>
+                  <select
+                    id="req-vtype"
+                    className="ra-select"
+                    value={vehicleType}
+                    onChange={(e) => setVehicleType(e.target.value)}
+                    required
+                  >
+                    <option value="Bike">Bike</option>
+                    <option value="Car">Car</option>
+                    <option value="Scooter">Scooter</option>
+                    <option value="EV Bike">EV Bike</option>
+                    <option value="EV Car">EV Car</option>
+                    <option value="Truck">Truck</option>
+                    <option value="Bus">Bus</option>
+                  </select>
+                </div>
 
-              <label htmlFor="req-brand">Vehicle Brand</label>
-              <input
-                id="req-brand"
-                type="text"
-                placeholder="e.g., Honda, Hyundai, Ola"
-                value={vehicleBrand}
-                onChange={(e) => setVehicleBrand(e.target.value)}
-              />
+                <div className="ra-field">
+                  <label className="ra-label" htmlFor="req-vnum">
+                    Registration Number *
+                  </label>
+                  <input
+                    id="req-vnum"
+                    className="ra-input ra-mono"
+                    type="text"
+                    placeholder="e.g., TN 01 AB 1234"
+                    value={vehicleNumber}
+                    onChange={(e) => setVehicleNumber(e.target.value)}
+                    required
+                  />
+                </div>
 
-              <label htmlFor="req-model">Vehicle Model</label>
-              <input
-                id="req-model"
-                type="text"
-                placeholder="e.g., Activa, i20, S1"
-                value={vehicleModel}
-                onChange={(e) => setVehicleModel(e.target.value)}
-              />
+                <div className="ra-field">
+                  <label className="ra-label" htmlFor="req-brand">
+                    Vehicle Brand
+                  </label>
+                  <input
+                    id="req-brand"
+                    className="ra-input"
+                    type="text"
+                    placeholder="e.g., Honda, Hyundai, Ola"
+                    value={vehicleBrand}
+                    onChange={(e) => setVehicleBrand(e.target.value)}
+                  />
+                </div>
 
-              <label htmlFor="req-vnum">Vehicle Registration Number *</label>
-              <input
-                id="req-vnum"
-                type="text"
-                placeholder="e.g., TN 01 AB 1234"
-                value={vehicleNumber}
-                onChange={(e) => setVehicleNumber(e.target.value)}
-                required
-              />
+                <div className="ra-field">
+                  <label className="ra-label" htmlFor="req-model">
+                    Vehicle Model
+                  </label>
+                  <input
+                    id="req-model"
+                    className="ra-input"
+                    type="text"
+                    placeholder="e.g., Activa, i20, S1"
+                    value={vehicleModel}
+                    onChange={(e) => setVehicleModel(e.target.value)}
+                  />
+                </div>
+              </div>
             </section>
 
-            <section className="form-section">
-              <h2>Issue & Urgency</h2>
-              <label htmlFor="req-problem">Problem Category *</label>
-              <select
-                id="req-problem"
-                value={problemType}
-                onChange={(e) => setProblemType(e.target.value)}
-                required
-              >
-                {services.map((service) => (
-                  <option key={service} value={service}>
-                    {service}
-                  </option>
-                ))}
-                <option value="Engine Breakdown">Engine Breakdown</option>
-                <option value="Other">Other</option>
-              </select>
+            <section className="ra-form-card">
+              <div className="ra-form-card-head">
+                <h2>Issue &amp; Urgency</h2>
+                <p>Describe what happened and attach an optional photo.</p>
+              </div>
+              <div className="ra-form-grid-2">
+                <div className="ra-field">
+                  <label className="ra-label" htmlFor="req-problem">
+                    Problem Category *
+                  </label>
+                  <select
+                    id="req-problem"
+                    className="ra-select"
+                    value={problemType}
+                    onChange={(e) => setProblemType(e.target.value)}
+                    required
+                  >
+                    {services.map((service) => (
+                      <option key={service} value={service}>
+                        {service}
+                      </option>
+                    ))}
+                    <option value="Engine Breakdown">Engine Breakdown</option>
+                    <option value="Other">Other</option>
+                  </select>
+                </div>
 
-              <label htmlFor="req-desc">Problem Description *</label>
-              <textarea
-                id="req-desc"
-                placeholder="Describe what happened and any helpful details for the mechanic"
-                value={problemDescription}
-                onChange={(e) => setProblemDescription(e.target.value)}
-                rows={4}
-                required
-              />
+                <div className="ra-field">
+                  <label className="ra-label" htmlFor="req-priority">
+                    Priority Level
+                  </label>
+                  <select
+                    id="req-priority"
+                    className="ra-select"
+                    value={priority}
+                    onChange={(e) => setPriority(e.target.value)}
+                  >
+                    <option value="Normal">Normal</option>
+                    <option value="Urgent">Urgent</option>
+                    <option value="Emergency">Emergency</option>
+                  </select>
+                </div>
 
-              <label htmlFor="req-photo">Optional Vehicle Photo (JPEG, PNG, WebP — max 5 MB)</label>
-              <input
-                id="req-photo"
-                type="file"
-                accept="image/jpeg,image/png,image/webp"
-                onChange={handlePhotoChange}
-              />
-              {vehiclePhoto && (
-                <p style={{ fontSize: "13px", color: "#475569", marginBottom: "12px" }}>
-                  Selected photo: {vehiclePhoto.name} ({Math.round(vehiclePhoto.size / 1024)} KB)
-                </p>
-              )}
+                <div className="ra-field ra-form-span-2">
+                  <label className="ra-label" htmlFor="req-desc">
+                    Problem Description *
+                  </label>
+                  <textarea
+                    id="req-desc"
+                    className="ra-textarea"
+                    placeholder="Describe what happened and any helpful details for the mechanic"
+                    value={problemDescription}
+                    onChange={(e) => setProblemDescription(e.target.value)}
+                    rows={4}
+                    required
+                  />
+                </div>
 
-              <label htmlFor="req-time">Preferred Service Time</label>
-              <select
-                id="req-time"
-                value={serviceTime}
-                onChange={(e) => setServiceTime(e.target.value)}
-              >
-                <option value="Immediately">Immediately</option>
-                <option value="Within 1 Hour">Within 1 Hour</option>
-                <option value="Schedule Later">Schedule Later</option>
-              </select>
+                <div className="ra-field">
+                  <label className="ra-label" htmlFor="req-time">
+                    Preferred Service Time
+                  </label>
+                  <select
+                    id="req-time"
+                    className="ra-select"
+                    value={serviceTime}
+                    onChange={(e) => setServiceTime(e.target.value)}
+                  >
+                    <option value="Immediately">Immediately</option>
+                    <option value="Within 1 Hour">Within 1 Hour</option>
+                    <option value="Schedule Later">Schedule Later</option>
+                  </select>
+                </div>
 
-              <label htmlFor="req-priority">Priority Level</label>
-              <select
-                id="req-priority"
-                value={priority}
-                onChange={(e) => setPriority(e.target.value)}
-              >
-                <option value="Normal">Normal</option>
-                <option value="Urgent">Urgent</option>
-                <option value="Emergency">Emergency</option>
-              </select>
+                <div className="ra-field">
+                  <label className="ra-label" htmlFor="req-photo">
+                    Optional Vehicle Photo
+                  </label>
+                  <input
+                    id="req-photo"
+                    className="ra-input ra-file-input"
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    onChange={handlePhotoChange}
+                  />
+                  <span className="ra-file-meta">
+                    {vehiclePhoto
+                      ? `Selected: ${vehiclePhoto.name} (${Math.round(vehiclePhoto.size / 1024)} KB)`
+                      : "JPEG, PNG, or WebP — max 5 MB"}
+                  </span>
+                </div>
+              </div>
             </section>
 
-            <section className="form-section">
-              <h2>Service Location</h2>
-              <label htmlFor="req-loc">Address or Landmark *</label>
-              <input
-                id="req-loc"
-                type="text"
-                placeholder="Street address, area, or nearby landmark"
-                value={location}
-                onChange={(e) => setLocation(e.target.value)}
-              />
+            <section className="ra-form-card">
+              <div className="ra-form-card-head">
+                <h2>Service Location</h2>
+                <p>Enter a clear street address/landmark or capture coordinates.</p>
+              </div>
+              <div className="ra-field">
+                <label className="ra-label" htmlFor="req-loc">
+                  Address or Landmark *
+                </label>
+                <input
+                  id="req-loc"
+                  className="ra-input"
+                  type="text"
+                  placeholder="Street address, area, or nearby landmark"
+                  value={location}
+                  onChange={(e) => setLocation(e.target.value)}
+                />
+              </div>
 
+              <div className="ra-location-bar">
+                <button
+                  type="button"
+                  className="ra-btn ra-btn-secondary ra-btn-sm"
+                  onClick={getCurrentLocation}
+                  disabled={locating}
+                >
+                  <IconMapPin size={15} />
+                  {locating ? "Fetching Location..." : "Use Current Location"}
+                </button>
+
+                {latitude && longitude && (
+                  <span className="ra-file-meta ra-mono">
+                    {latitude}, {longitude}
+                  </span>
+                )}
+
+                {mapPreviewUrl && (
+                  <a
+                    href={mapPreviewUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="ra-link-inline"
+                  >
+                    Preview on OpenStreetMap
+                    <IconExternalLink size={13} />
+                  </a>
+                )}
+              </div>
+            </section>
+
+            <div className="ra-form-actions">
+              <Link to="/customer" className="ra-btn ra-btn-secondary">
+                Cancel
+              </Link>
               <button
-                type="button"
-                onClick={getCurrentLocation}
-                disabled={locating}
-                style={{ marginBottom: "12px", background: "#0f766e" }}
+                type="submit"
+                className="ra-btn ra-btn-success ra-btn-lg"
+                disabled={loading}
               >
-                {locating ? "Fetching Location..." : "Use Current Location"}
+                {loading ? "Submitting Request..." : "Submit Assistance Request"}
               </button>
-
-              {latitude && longitude && (
-                <p style={{ fontSize: "13px", color: "#334155", marginBottom: "8px" }}>
-                  Coordinates captured: {latitude}, {longitude}
-                  {mapPreviewUrl && (
-                    <>
-                      {" • "}
-                      <a href={mapPreviewUrl} target="_blank" rel="noopener noreferrer">
-                        Preview on OpenStreetMap
-                      </a>
-                    </>
-                  )}
-                </p>
-              )}
-            </section>
-
-            <button type="submit" disabled={loading}>
-              {loading ? "Submitting Request..." : "Submit Request"}
-            </button>
+            </div>
           </form>
         </div>
-      </div>
-    </>
+      </main>
+      <Footer />
+    </div>
   );
 }
 

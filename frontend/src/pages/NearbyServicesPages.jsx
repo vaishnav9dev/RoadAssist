@@ -1,6 +1,17 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import Navbar from "../components/Navbar";
+import Footer from "../components/Footer";
+import Alert from "../components/Alert";
+import StatusBadge from "../components/StatusBadge";
+import ConfirmModal from "../components/ConfirmModal";
+import {
+  IconClock,
+  IconExternalLink,
+  IconMapPin,
+  IconPhone,
+  IconSearch
+} from "../components/Icons";
 import { apiRequest } from "../services/api";
 import { buildOpenStreetMapUrl } from "../utils/maps";
 import "../styles/nearby.css";
@@ -64,38 +75,55 @@ function NearbyServicesPage() {
     });
   }, [entries, category, search]);
 
+  const selectedMapUrl = selectedEntry
+    ? buildOpenStreetMapUrl({
+        latitude: selectedEntry.latitude,
+        longitude: selectedEntry.longitude,
+        address: selectedEntry.address
+      })
+    : null;
+
   return (
-    <div className="nearby-page">
+    <div className="ra-page">
       <Navbar />
 
-      <main className="nearby-container">
-        <header className="nearby-header">
+      <main className="ra-main">
+        <header className="ra-page-header">
           <div>
             <h1>Nearby Service Directory</h1>
-            <p className="nearby-subtitle">
-              Browse administrator-maintained workshops, fuel points, EV charging hubs, and towing providers. Seeded sample entries are clearly labeled as demonstration data.
+            <p className="ra-page-subtitle">
+              Browse administrator-maintained workshops, fuel points, EV
+              charging hubs, and towing providers. Seeded sample entries are
+              clearly labeled as demonstration listings.
             </p>
           </div>
-          <Link to="/request" className="nearby-cta-link">
+          <Link to="/request" className="ra-btn ra-btn-primary">
             Request Assistance
           </Link>
         </header>
 
-        <div className="nearby-toolbar">
-          <input
-            type="text"
-            className="nearby-search"
-            placeholder="Search by name, category, or address..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
+        <div className="ra-nearby-toolbar">
+          <div className="ra-search-wrap">
+            <span className="ra-search-icon">
+              <IconSearch size={16} />
+            </span>
+            <input
+              type="text"
+              className="ra-input ra-search-input"
+              placeholder="Search by name, category, or address..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+          </div>
 
-          <div className="nearby-filters" aria-label="Filter by category">
+          <div className="ra-tabs" role="tablist" aria-label="Filter by category">
             {CATEGORIES.map((item) => (
               <button
                 key={item}
                 type="button"
-                className={`nearby-chip ${category === item ? "nearby-chip-active" : ""}`}
+                role="tab"
+                aria-selected={category === item}
+                className={`ra-tab ${category === item ? "ra-tab-active" : ""}`}
                 onClick={() => setCategory(item)}
               >
                 {item}
@@ -104,18 +132,18 @@ function NearbyServicesPage() {
           </div>
         </div>
 
-        {error && (
-          <div className="nearby-alert nearby-alert-error" role="alert">
-            {error}
-          </div>
-        )}
+        <Alert variant="error">{error}</Alert>
 
         {loading ? (
-          <div className="nearby-state-card">
+          <div className="ra-loading">
+            <div className="ra-spinner" aria-hidden="true" />
             <p>Loading service directory...</p>
           </div>
         ) : !error && filteredEntries.length === 0 ? (
-          <div className="nearby-state-card">
+          <div className="ra-empty">
+            <div className="ra-empty-icon">
+              <IconMapPin size={20} />
+            </div>
             <h3>No service listings found</h3>
             <p>
               {entries.length === 0
@@ -124,7 +152,7 @@ function NearbyServicesPage() {
             </p>
           </div>
         ) : !error ? (
-          <div className="nearby-grid">
+          <div className="ra-nearby-grid">
             {filteredEntries.map((item) => {
               const mapUrl = buildOpenStreetMapUrl({
                 latitude: item.latitude,
@@ -133,23 +161,36 @@ function NearbyServicesPage() {
               });
 
               return (
-                <article className="nearby-card" key={item.id}>
-                  <div className="nearby-card-top">
-                    <span className="nearby-category">{item.category}</span>
-                    {item.isDemo && (
-                      <span className="nearby-demo-badge">Demo Listing</span>
-                    )}
+                <article className="ra-nearby-card" key={item.id}>
+                  <div className="ra-nearby-card-top">
+                    <span className="ra-nearby-cat">{item.category}</span>
+                    {item.isDemo && <StatusBadge label="Demo Listing" />}
                   </div>
 
                   <h2>{item.name}</h2>
-                  <p className="nearby-address">{item.address}</p>
-                  {item.hours && <p className="nearby-meta">{item.hours}</p>}
-                  {item.phone && <p className="nearby-meta">Phone: {item.phone}</p>}
+                  <p className="ra-nearby-addr">{item.address}</p>
 
-                  <div className="nearby-card-actions">
+                  {(item.hours || item.phone) && (
+                    <div className="ra-nearby-meta">
+                      {item.hours && (
+                        <span className="ra-nearby-meta-row">
+                          <IconClock size={14} />
+                          {item.hours}
+                        </span>
+                      )}
+                      {item.phone && (
+                        <span className="ra-nearby-meta-row">
+                          <IconPhone size={14} />
+                          {item.phone}
+                        </span>
+                      )}
+                    </div>
+                  )}
+
+                  <div className="ra-nearby-actions">
                     <button
                       type="button"
-                      className="nearby-btn nearby-btn-primary"
+                      className="ra-btn ra-btn-primary ra-btn-sm"
                       onClick={() => setSelectedEntry(item)}
                     >
                       View Details
@@ -159,9 +200,10 @@ function NearbyServicesPage() {
                         href={mapUrl}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="nearby-btn nearby-btn-secondary"
+                        className="ra-btn ra-btn-secondary ra-btn-sm"
                       >
                         Open Map
+                        <IconExternalLink size={13} />
                       </a>
                     )}
                   </div>
@@ -171,77 +213,78 @@ function NearbyServicesPage() {
           </div>
         ) : null}
 
-        {selectedEntry && (
-          <div
-            className="nearby-modal-backdrop"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="nearby-modal-title"
-            onClick={() => setSelectedEntry(null)}
-          >
-            <div className="nearby-modal" onClick={(e) => e.stopPropagation()}>
-              <div className="nearby-card-top">
-                <span className="nearby-category">{selectedEntry.category}</span>
-                {selectedEntry.isDemo && (
-                  <span className="nearby-demo-badge">Demo Listing</span>
-                )}
+        <ConfirmModal
+          open={Boolean(selectedEntry)}
+          title={selectedEntry?.name || ""}
+          titleId="nearby-modal-title"
+          onClose={() => setSelectedEntry(null)}
+          actions={
+            <>
+              {selectedMapUrl && (
+                <a
+                  href={selectedMapUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="ra-btn ra-btn-secondary"
+                >
+                  Open in OpenStreetMap
+                  <IconExternalLink size={14} />
+                </a>
+              )}
+              <button
+                type="button"
+                className="ra-btn ra-btn-primary"
+                onClick={() => setSelectedEntry(null)}
+              >
+                Close
+              </button>
+            </>
+          }
+        >
+          {selectedEntry && (
+            <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+              <div className="ra-meta-row">
+                <span style={{ fontWeight: 600, color: "var(--ra-navy-900)" }}>
+                  {selectedEntry.category}
+                </span>
+                {selectedEntry.isDemo && <StatusBadge label="Demo Listing" />}
               </div>
-              <h2 id="nearby-modal-title">{selectedEntry.name}</h2>
-              <p className="nearby-modal-desc">
+
+              <p>
                 {selectedEntry.description || "No additional description provided."}
               </p>
-              <p className="nearby-modal-row">
-                <strong>Address:</strong> {selectedEntry.address}
-              </p>
-              {selectedEntry.hours && (
-                <p className="nearby-modal-row">
-                  <strong>Hours:</strong> {selectedEntry.hours}
-                </p>
-              )}
-              {selectedEntry.phone && (
-                <p className="nearby-modal-row">
-                  <strong>Phone:</strong>{" "}
-                  <a href={`tel:${selectedEntry.phone}`}>{selectedEntry.phone}</a>
-                </p>
-              )}
-              {selectedEntry.isDemo && (
-                <p className="nearby-demo-note">
-                  This is a seeded demonstration entry — not a verified live business.
-                  Administrators can replace or remove demo listings in the Admin Dashboard.
-                </p>
-              )}
 
-              <div className="nearby-card-actions" style={{ marginTop: "18px" }}>
-                {buildOpenStreetMapUrl({
-                  latitude: selectedEntry.latitude,
-                  longitude: selectedEntry.longitude,
-                  address: selectedEntry.address
-                }) && (
-                  <a
-                    href={buildOpenStreetMapUrl({
-                      latitude: selectedEntry.latitude,
-                      longitude: selectedEntry.longitude,
-                      address: selectedEntry.address
-                    })}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="nearby-btn nearby-btn-secondary"
-                  >
-                    Open in OpenStreetMap
-                  </a>
+              <div className="ra-surface-muted" style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+                <p>
+                  <strong>Address:</strong> {selectedEntry.address}
+                </p>
+                {selectedEntry.hours && (
+                  <p>
+                    <strong>Hours:</strong> {selectedEntry.hours}
+                  </p>
                 )}
-                <button
-                  type="button"
-                  className="nearby-btn nearby-btn-primary"
-                  onClick={() => setSelectedEntry(null)}
-                >
-                  Close
-                </button>
+                {selectedEntry.phone && (
+                  <p>
+                    <strong>Phone:</strong>{" "}
+                    <a href={`tel:${selectedEntry.phone}`} className="ra-link-inline">
+                      {selectedEntry.phone}
+                    </a>
+                  </p>
+                )}
               </div>
+
+              {selectedEntry.isDemo && (
+                <Alert variant="warning">
+                  This is a seeded demonstration entry — not a verified live
+                  business. Administrators can replace or remove demo listings
+                  in the Admin Dashboard.
+                </Alert>
+              )}
             </div>
-          </div>
-        )}
+          )}
+        </ConfirmModal>
       </main>
+      <Footer />
     </div>
   );
 }

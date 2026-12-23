@@ -1,5 +1,7 @@
 import { Link, useLocation } from "react-router-dom";
 import Navbar from "../components/Navbar";
+import Footer from "../components/Footer";
+import { IconCheckCircle } from "../components/Icons";
 import "../styles/success.css";
 
 function SuccessPage() {
@@ -7,19 +9,19 @@ function SuccessPage() {
   const requestId = location.state?.requestId || null;
 
   return (
-    <>
+    <div className="ra-page">
       <Navbar />
-      <div className="success-page">
-        <div className="success-container">
-          <div className="success-icon" aria-hidden="true">
-            &#10003;
+      <main className="ra-status-page">
+        <div className="ra-status-card">
+          <div className="ra-status-icon ra-status-icon-success" aria-hidden="true">
+            <IconCheckCircle size={28} />
           </div>
 
-          <h1>Request Submitted Successfully</h1>
+          <h1>Request Submitted</h1>
 
-          <div className="success-message">
+          <div className="ra-status-ref">
             {requestId
-              ? `Your roadside assistance request (#${requestId}) has been received.`
+              ? `Roadside assistance request #${requestId} has been received.`
               : "Your roadside assistance request has been received."}
           </div>
 
@@ -28,17 +30,18 @@ function SuccessPage() {
             approved mechanic. Track every status update from your dashboard.
           </p>
 
-          <div style={{ display: "flex", gap: "12px", justifyContent: "center", flexWrap: "wrap", marginTop: "20px" }}>
-            <Link to="/customer">
-              <button type="button">Track on Dashboard</button>
+          <div className="ra-status-actions">
+            <Link to="/customer" className="ra-btn ra-btn-primary">
+              Track on Dashboard
             </Link>
-            <Link to="/">
-              <button type="button">Back to Home</button>
+            <Link to="/" className="ra-btn ra-btn-secondary">
+              Back to Home
             </Link>
           </div>
         </div>
-      </div>
-    </>
+      </main>
+      <Footer />
+    </div>
   );
 }
 

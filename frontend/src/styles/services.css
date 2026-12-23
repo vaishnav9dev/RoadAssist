@@ -1,53 +1,75 @@
-.services {
-  padding: 80px 20px;
-  text-align: center;
-  background: #f8fafc;
+.ra-services-section {
+  background: var(--ra-surface);
 }
 
-.services h2 {
-  font-size: 2.5rem;
-  color: #1e3a8a;
-  margin-bottom: 40px;
+.ra-services-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--ra-space-5);
 }
 
-.service-container {
+.ra-service-card {
+  background: var(--ra-surface-muted);
+  border: 1px solid var(--ra-border);
+  border-radius: var(--ra-radius-lg);
+  padding: var(--ra-space-6);
   display: flex;
-  flex-wrap: wrap;
+  flex-direction: column;
+  gap: var(--ra-space-3);
+  transition: border-color var(--ra-duration) var(--ra-ease),
+    transform var(--ra-duration) var(--ra-ease);
+}
+
+.ra-service-card:hover {
+  border-color: var(--ra-navy-700);
+  transform: translateY(-2px);
+}
+
+.ra-service-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: var(--ra-space-2);
+}
+
+.ra-service-icon-box {
+  width: 42px;
+  height: 42px;
+  border-radius: var(--ra-radius-md);
+  background: var(--ra-navy-50);
+  border: 1px solid var(--ra-navy-100);
+  color: var(--ra-navy-900);
+  display: flex;
+  align-items: center;
   justify-content: center;
-  gap: 25px;
 }
 
-.service-card {
-  width: 300px;
-
-  background: white;
-
-  padding: 30px;
-
-  border-radius: 18px;
-
-  box-shadow: 0 5px 20px rgba(0,0,0,0.08);
-
-  transition: all 0.3s ease;
+.ra-service-num {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ra-text-muted);
 }
 
-.service-card:hover {
-  transform: translateY(-10px);
-
-  box-shadow: 0 10px 25px rgba(0,0,0,0.15);
+.ra-service-card h3 {
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--ra-navy-900);
 }
 
-.service-icon {
-  font-size: 3rem;
-  margin-bottom: 15px;
+.ra-service-card p {
+  font-size: 14.5px;
+  line-height: 1.58;
+  color: var(--ra-text-secondary);
 }
 
-.service-card h3 {
-  color: #1e3a8a;
-  margin-bottom: 15px;
+@media (max-width: 960px) {
+  .ra-services-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
-.service-card p {
-  color: #64748b;
-  line-height: 1.6;
+@media (max-width: 600px) {
+  .ra-services-grid {
+    grid-template-columns: 1fr;
+  }
 }

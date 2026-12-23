@@ -1,9 +1,13 @@
 import { useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import Navbar from "../components/Navbar";
+import Footer from "../components/Footer";
+import Alert from "../components/Alert";
+import StatusBadge from "../components/StatusBadge";
+import { IconMapPin } from "../components/Icons";
 import { apiRequest } from "../services/api";
 import { useAuth } from "../context/AuthContext";
-import "../styles/customer.css";
+import "../styles/request.css";
 
 function MechanicApplicationPage() {
   const navigate = useNavigate();
@@ -62,12 +66,6 @@ function MechanicApplicationPage() {
     mechanicStatus === "Pending" ||
     mechanicStatus === "Approved" ||
     mechanicStatus === "Rejected";
-
-  const getStatusBadgeClass = (status) => {
-    if (status === "Approved") return "completed-bg";
-    if (status === "Rejected") return "rejected-bg";
-    return "pending-bg";
-  };
 
   const handleCaptureLocation = () => {
     setError("");
@@ -167,179 +165,257 @@ function MechanicApplicationPage() {
   };
 
   return (
-    <div className="customer-page">
+    <div className="ra-page">
       <Navbar />
 
-      <main className="customer-container">
-        <div className="customer-card" style={{ maxWidth: "700px", margin: "0 auto" }}>
-          <h1 style={{ color: "#1e3a8a", marginBottom: "8px" }}>
-            Become A RoadAssist Partner
-          </h1>
-          <p style={{ color: "#475569", marginBottom: "20px" }}>
-            Submit your workshop details for administrator review. Your account remains a customer account until approved.
-          </p>
-
-          {error && (
-            <div className="customer-alert customer-alert-error" role="alert">
-              {error}
+      <main className="ra-main">
+        <div className="ra-form-shell">
+          <header className="ra-page-header">
+            <div>
+              <h1>Become a RoadAssist Partner</h1>
+              <p className="ra-page-subtitle">
+                Submit your workshop details for administrator review. Your
+                account remains a customer account until approved.
+              </p>
             </div>
-          )}
+            <Link to="/customer" className="ra-btn ra-btn-secondary ra-btn-sm">
+              Back to Dashboard
+            </Link>
+          </header>
 
-          {success && (
-            <div className="customer-alert customer-alert-success" role="status">
-              {success}
-            </div>
-          )}
+          <Alert variant="error">{error}</Alert>
+          <Alert variant="success">{success}</Alert>
 
           {checkingStatus ? (
-            <div className="customer-loading" style={{ padding: "30px 10px" }}>
-              <div className="customer-spinner" aria-hidden="true" />
-              <p>Checking your application status...</p>
+            <div className="ra-card">
+              <div className="ra-loading">
+                <div className="ra-spinner" aria-hidden="true" />
+                <p>Checking your application status...</p>
+              </div>
             </div>
           ) : hasExistingApplication ? (
-            <div className="application-status-box">
-              <div className="application-status-row">
-                <span className="application-status-label">
-                  Current Application Status
-                </span>
-                <span className={`status-badge ${getStatusBadgeClass(mechanicStatus)}`}>
-                  {mechanicStatus}
-                </span>
+            <section className="ra-card">
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: "12px",
+                  flexWrap: "wrap",
+                  marginBottom: "14px"
+                }}
+              >
+                <h2 style={{ fontSize: "19px" }}>Current Application Status</h2>
+                <StatusBadge label={mechanicStatus} />
               </div>
 
               {mechanicStatus === "Pending" && (
-                <p className="application-status-note">
-                  Your mechanic application has been submitted and is waiting for administrator review. You cannot submit another application while it is pending.
+                <p className="ra-page-subtitle">
+                  Your mechanic application has been submitted and is waiting for
+                  administrator review. You cannot submit another application
+                  while it is pending.
                 </p>
               )}
 
               {mechanicStatus === "Approved" && (
-                <p className="application-status-note">
-                  Your application has been approved. Please use your Mechanic Dashboard to manage assigned jobs.
+                <p className="ra-page-subtitle">
+                  Your application has been approved. Please use your Mechanic
+                  Dashboard to manage assigned jobs.
                 </p>
               )}
 
               {mechanicStatus === "Rejected" && (
-                <p className="application-status-note">
-                  Your previous mechanic application was rejected. Each account can submit one application under current MVP rules.
+                <p className="ra-page-subtitle">
+                  Your previous mechanic application was rejected. Each account
+                  can submit one application under current MVP rules.
                 </p>
               )}
 
-              <button
-                type="button"
-                className="action-btn action-btn-primary"
-                style={{ marginTop: "18px" }}
-                onClick={() => navigate("/customer")}
-              >
-                Back to Customer Dashboard
-              </button>
-            </div>
+              <div style={{ marginTop: "20px" }}>
+                <button
+                  type="button"
+                  className="ra-btn ra-btn-primary"
+                  onClick={() => navigate("/customer")}
+                >
+                  Back to Customer Dashboard
+                </button>
+              </div>
+            </section>
           ) : (
-            <form onSubmit={handleSubmit} className="mechanic-application" style={{ display: "grid", gap: "14px" }}>
-              <input
-                type="text"
-                placeholder="Full Name *"
-                value={fullName}
-                onChange={(e) => setFullName(e.target.value)}
-                required
-                style={{ padding: "12px", borderRadius: "10px", border: "1px solid #cbd5e1" }}
-              />
+            <form className="ra-form-stack" onSubmit={handleSubmit}>
+              <section className="ra-form-card">
+                <div className="ra-form-card-head">
+                  <h2>Applicant Details</h2>
+                  <p>Provide accurate contact details for verification.</p>
+                </div>
+                <div className="ra-form-grid-2">
+                  <div className="ra-field">
+                    <label className="ra-label" htmlFor="app-name">
+                      Full Name *
+                    </label>
+                    <input
+                      id="app-name"
+                      className="ra-input"
+                      type="text"
+                      placeholder="Full Name"
+                      value={fullName}
+                      onChange={(e) => setFullName(e.target.value)}
+                      required
+                    />
+                  </div>
 
-              <input
-                type="tel"
-                placeholder="Phone Number (10 digits) *"
-                value={phoneNumber}
-                onChange={(e) => setPhoneNumber(e.target.value)}
-                maxLength={10}
-                required
-                style={{ padding: "12px", borderRadius: "10px", border: "1px solid #cbd5e1" }}
-              />
+                  <div className="ra-field">
+                    <label className="ra-label" htmlFor="app-phone">
+                      Phone Number (10 digits) *
+                    </label>
+                    <input
+                      id="app-phone"
+                      className="ra-input"
+                      type="tel"
+                      placeholder="10-digit mobile number"
+                      value={phoneNumber}
+                      onChange={(e) => setPhoneNumber(e.target.value)}
+                      maxLength={10}
+                      required
+                    />
+                  </div>
 
-              <input
-                type="email"
-                placeholder="Email *"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                required
-                style={{ padding: "12px", borderRadius: "10px", border: "1px solid #cbd5e1" }}
-              />
+                  <div className="ra-field ra-form-span-2">
+                    <label className="ra-label" htmlFor="app-email">
+                      Email Address *
+                    </label>
+                    <input
+                      id="app-email"
+                      className="ra-input"
+                      type="email"
+                      placeholder="workshop@example.com"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      required
+                    />
+                  </div>
+                </div>
+              </section>
 
-              <input
-                type="text"
-                placeholder="Workshop Name *"
-                value={workshopName}
-                onChange={(e) => setWorkshopName(e.target.value)}
-                required
-                style={{ padding: "12px", borderRadius: "10px", border: "1px solid #cbd5e1" }}
-              />
+              <section className="ra-form-card">
+                <div className="ra-form-card-head">
+                  <h2>Workshop Profile</h2>
+                  <p>Tell administrators about your experience and specialty.</p>
+                </div>
+                <div className="ra-form-grid-2">
+                  <div className="ra-field ra-form-span-2">
+                    <label className="ra-label" htmlFor="app-workshop">
+                      Workshop Name *
+                    </label>
+                    <input
+                      id="app-workshop"
+                      className="ra-input"
+                      type="text"
+                      placeholder="e.g., Central Auto Care"
+                      value={workshopName}
+                      onChange={(e) => setWorkshopName(e.target.value)}
+                      required
+                    />
+                  </div>
 
-              <input
-                type="number"
-                placeholder="Experience (Years) *"
-                value={experience}
-                onChange={(e) => setExperience(e.target.value)}
-                min="0"
-                max="70"
-                step="1"
-                required
-                style={{ padding: "12px", borderRadius: "10px", border: "1px solid #cbd5e1" }}
-              />
+                  <div className="ra-field">
+                    <label className="ra-label" htmlFor="app-exp">
+                      Experience (Years) *
+                    </label>
+                    <input
+                      id="app-exp"
+                      className="ra-input"
+                      type="number"
+                      placeholder="e.g., 5"
+                      value={experience}
+                      onChange={(e) => setExperience(e.target.value)}
+                      min="0"
+                      max="70"
+                      step="1"
+                      required
+                    />
+                  </div>
 
-              <select
-                value={specialization}
-                onChange={(e) => setSpecialization(e.target.value)}
-                required
-                style={{ padding: "12px", borderRadius: "10px", border: "1px solid #cbd5e1", background: "white" }}
-              >
-                <option value="">Select Specialization *</option>
-                <option value="Bike Repair">Bike Repair</option>
-                <option value="Car Repair">Car Repair</option>
-                <option value="Puncture Repair">Puncture Repair</option>
-                <option value="Battery Support">Battery Support</option>
-                <option value="EV Service">EV Service</option>
-                <option value="Fuel Delivery">Fuel Delivery</option>
-                <option value="Tow Service">Tow Service</option>
-              </select>
+                  <div className="ra-field">
+                    <label className="ra-label" htmlFor="app-spec">
+                      Primary Specialization *
+                    </label>
+                    <select
+                      id="app-spec"
+                      className="ra-select"
+                      value={specialization}
+                      onChange={(e) => setSpecialization(e.target.value)}
+                      required
+                    >
+                      <option value="">Select Specialization</option>
+                      <option value="Bike Repair">Bike Repair</option>
+                      <option value="Car Repair">Car Repair</option>
+                      <option value="Puncture Repair">Puncture Repair</option>
+                      <option value="Battery Support">Battery Support</option>
+                      <option value="EV Service">EV Service</option>
+                      <option value="Fuel Delivery">Fuel Delivery</option>
+                      <option value="Tow Service">Tow Service</option>
+                    </select>
+                  </div>
 
-              <textarea
-                placeholder="Workshop Address *"
-                value={address}
-                onChange={(e) => setAddress(e.target.value)}
-                required
-                rows="4"
-                style={{ padding: "12px", borderRadius: "10px", border: "1px solid #cbd5e1" }}
-              />
+                  <div className="ra-field ra-form-span-2">
+                    <label className="ra-label" htmlFor="app-address">
+                      Workshop Address *
+                    </label>
+                    <textarea
+                      id="app-address"
+                      className="ra-textarea"
+                      placeholder="Full workshop street address and area"
+                      value={address}
+                      onChange={(e) => setAddress(e.target.value)}
+                      required
+                      rows={3}
+                    />
+                  </div>
+                </div>
 
-              <button
-                type="button"
-                className="action-btn action-btn-primary"
-                onClick={handleCaptureLocation}
-                disabled={locating}
-              >
-                {locating ? "Capturing Coordinates..." : "Capture Optional Workshop Coordinates"}
-              </button>
+                <div className="ra-location-bar">
+                  <button
+                    type="button"
+                    className="ra-btn ra-btn-secondary ra-btn-sm"
+                    onClick={handleCaptureLocation}
+                    disabled={locating}
+                  >
+                    <IconMapPin size={15} />
+                    {locating
+                      ? "Capturing Coordinates..."
+                      : "Capture Optional Workshop Coordinates"}
+                  </button>
 
-              {latitude && longitude && (
-                <p style={{ fontSize: "13px", color: "#334155" }}>
-                  Workshop coordinates: {latitude}, {longitude}
-                </p>
-              )}
+                  {latitude && longitude && (
+                    <span className="ra-file-meta ra-mono">
+                      {latitude}, {longitude}
+                    </span>
+                  )}
+                </div>
+              </section>
 
-              <button type="submit" className="action-btn action-btn-success" disabled={loading}>
-                {loading ? "Submitting..." : "Submit Application"}
-              </button>
-
-              <button
-                type="button"
-                className="action-btn action-btn-primary"
-                onClick={() => navigate("/customer")}
-              >
-                Back to Customer Dashboard
-              </button>
+              <div className="ra-form-actions">
+                <button
+                  type="button"
+                  className="ra-btn ra-btn-secondary"
+                  onClick={() => navigate("/customer")}
+                >
+                  Back to Customer Dashboard
+                </button>
+                <button
+                  type="submit"
+                  className="ra-btn ra-btn-success ra-btn-lg"
+                  disabled={loading}
+                >
+                  {loading ? "Submitting..." : "Submit Application"}
+                </button>
+              </div>
             </form>
           )}
         </div>
       </main>
+      <Footer />
     </div>
   );
 }

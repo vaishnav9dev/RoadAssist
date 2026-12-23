@@ -8,9 +8,9 @@ function ProtectedRoute({ allowedRoles, children }) {
 
   if (authLoading) {
     return (
-      <div className="customer-page" style={{ display: "grid", placeItems: "center", minHeight: "100vh" }}>
-        <div className="customer-loading">
-          <div className="customer-spinner" aria-hidden="true" />
+      <div className="ra-page">
+        <div className="ra-loading" style={{ minHeight: "100vh" }}>
+          <div className="ra-spinner" aria-hidden="true" />
           <p>Checking your session...</p>
         </div>
       </div>

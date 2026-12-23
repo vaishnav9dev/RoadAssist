@@ -549,6 +549,34 @@ const createApp = ({ disableRateLimit = false } = {}) => {
 
 const initializeApplication = async () => {
   const isProduction = process.env.NODE_ENV === "production";
+  if (isProduction) {
+    const missing = [];
+    const jwtSecret =
+      typeof process.env.JWT_SECRET === "string"
+        ? process.env.JWT_SECRET.trim()
+        : "";
+    const databaseUrl =
+      typeof process.env.DATABASE_URL === "string"
+        ? process.env.DATABASE_URL.trim()
+        : "";
+
+    if (!jwtSecret) {
+      missing.push("JWT_SECRET (minimum 16 characters)");
+    } else if (jwtSecret.length < 16) {
+      missing.push("JWT_SECRET (must be at least 16 characters long)");
+    }
+    if (!databaseUrl) {
+      missing.push("DATABASE_URL (PostgreSQL connection string)");
+    }
+    if (missing.length > 0) {
+      throw new Error(
+        `Missing or invalid required production environment variable(s): ${missing.join(", ")}. ` +
+          "Configure these secrets on the deployment service and redeploy. " +
+          "Refusing to fall back to ephemeral secrets or in-memory storage."
+      );
+    }
+  }
+
   configureJwtSecret(isProduction);
 
   const store = getStore();
