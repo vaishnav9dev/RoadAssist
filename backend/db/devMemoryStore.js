@@ -18,6 +18,7 @@ const createDevMemoryStore = () => {
   const requestPhotos = new Map(); // requestId -> photoRecord
   const assignmentHistory = [];
   const revokedTokens = new Map(); // jti -> expiresAt ms
+  const passwordResetTokens = [];
   const directoryEntries = [];
 
   let nextUserId = 1;
@@ -27,6 +28,7 @@ const createDevMemoryStore = () => {
   let nextHistoryId = 1;
   let nextPhotoId = 1;
   let nextDirectoryId = 1;
+  let nextResetTokenId = 1;
 
   const serviceCategories = SERVICE_CATEGORIES.map((cat, idx) => ({
     id: idx + 1,
@@ -121,6 +123,7 @@ const createDevMemoryStore = () => {
       phone,
       passwordHash,
       role,
+      tokenVersion: 0,
       createdAt: now,
       updatedAt: now
     };
@@ -563,6 +566,9 @@ const createDevMemoryStore = () => {
     if (!mechUser || mechUser.role === "admin") {
       throw new AppError(409, "Selected mechanic account is not active.");
     }
+    if (request.customerId === profile.userId) {
+      throw new AppError(409, "A mechanic cannot be assigned to their own service request.");
+    }
     if (!profile.available || countActiveJobsForMechanic(profile.id) > 0) {
       throw new AppError(409, "Selected mechanic is currently unavailable.");
     }
@@ -853,6 +859,72 @@ const createDevMemoryStore = () => {
     return removed;
   };
 
+  const createPasswordResetToken = async (userId, tokenHash, expiresAt) => {
+    const now = new Date();
+    for (const token of passwordResetTokens) {
+      if (token.userId === userId && token.usedAt === null) {
+        token.usedAt = now;
+      }
+    }
+    const record = {
+      id: nextResetTokenId++,
+      userId,
+      tokenHash,
+      expiresAt,
+      usedAt: null,
+      createdAt: now
+    };
+    passwordResetTokens.push(record);
+    return {
+      id: record.id,
+      userId: record.userId,
+      expiresAt: record.expiresAt,
+      createdAt: record.createdAt
+    };
+  };
+
+  const invalidatePasswordResetToken = async (tokenHash) => {
+    if (!tokenHash) return;
+    const now = new Date();
+    for (const token of passwordResetTokens) {
+      if (token.tokenHash === tokenHash && token.usedAt === null) {
+        token.usedAt = now;
+      }
+    }
+  };
+
+  const consumePasswordResetTokenAndResetPassword = async (tokenHash, newPasswordHash) => {
+    const now = new Date();
+    const record = passwordResetTokens.find((t) => t.tokenHash === tokenHash);
+
+    if (!record) {
+      throw new AppError(400, "This password reset link is invalid or has expired.");
+    }
+    if (record.usedAt !== null) {
+      throw new AppError(400, "This password reset link has already been used.");
+    }
+    if (record.expiresAt <= now) {
+      throw new AppError(400, "This password reset link has expired. Please request a new one.");
+    }
+
+    record.usedAt = now;
+    for (const token of passwordResetTokens) {
+      if (token.userId === record.userId && token.usedAt === null) {
+        token.usedAt = now;
+      }
+    }
+
+    const user = users.find((u) => u.id === record.userId);
+    if (!user) {
+      throw new AppError(400, "This password reset link is invalid or has expired.");
+    }
+    user.passwordHash = newPasswordHash;
+    user.tokenVersion = (user.tokenVersion ?? 0) + 1;
+    user.updatedAt = now;
+
+    return { id: user.id, role: user.role, tokenVersion: user.tokenVersion };
+  };
+
   return {
     mode: "dev-memory",
     init,
@@ -867,6 +939,10 @@ const createDevMemoryStore = () => {
     buildAuthUserPayload,
     revokeToken,
     isTokenRevoked,
+    createPasswordResetToken,
+    invalidatePasswordResetToken,
+    consumePasswordResetTokenAndResetPassword,
+    _inspectPasswordResetTokensForTests: () => passwordResetTokens.map((t) => ({ ...t })),
     applyMechanic,
     listMechanicApplications,
     listApprovedMechanics,

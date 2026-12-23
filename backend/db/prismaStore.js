@@ -49,6 +49,75 @@ const formatMechanicProfile = (profile, activeCount = 0) => ({
   updatedAt: profile.updatedAt
 });
 
+const diagnoseDatabaseConnectionError = (rawUrl, error) => {
+  const value = typeof rawUrl === "string" ? rawUrl : "";
+  const trimmed = value.trim();
+  const hints = [];
+
+  if (/^DATABASE_URL\s*=/i.test(trimmed)) {
+    hints.push('Remove the leading "DATABASE_URL=" prefix from the secret value.');
+  }
+  if (
+    (trimmed.startsWith('"') && trimmed.endsWith('"')) ||
+    (trimmed.startsWith("'") && trimmed.endsWith("'"))
+  ) {
+    hints.push("Remove surrounding quotes from the DATABASE_URL secret value.");
+  }
+  if (value && value !== trimmed) {
+    hints.push("Remove leading or trailing whitespace from DATABASE_URL.");
+  }
+
+  const withoutScheme = trimmed.replace(/^postgres(?:ql)?:\/\//i, "");
+  const authorityPart = withoutScheme.split(/[/?#]/)[0] || "";
+  const atCount = (authorityPart.match(/@/g) || []).length;
+  if (atCount > 1) {
+    hints.push(
+      'Password contains an unencoded "@" character; encode "@" as "%40" (and other special characters) in DATABASE_URL.'
+    );
+  }
+
+  try {
+    const parsed = new URL(trimmed);
+    const isSupabasePooler = /pooler\.supabase\.com$/i.test(parsed.hostname);
+    if (isSupabasePooler && parsed.username === "postgres") {
+      hints.push(
+        "Supabase Session Pooler requires the username format postgres.<PROJECT_REF>, not plain postgres."
+      );
+    }
+    if (isSupabasePooler && parsed.searchParams.get("sslmode") !== "require") {
+      hints.push("Include sslmode=require for hosted Supabase PostgreSQL.");
+    }
+    if (isSupabasePooler && (parsed.port || "5432") === "6543" && parsed.searchParams.get("pgbouncer") !== "true") {
+      hints.push("Port 6543 (Transaction Pooler) requires pgbouncer=true, or use port 5432 (Session Pooler).");
+    }
+  } catch {
+    if (trimmed) {
+      hints.push(
+        "DATABASE_URL could not be parsed as a valid URI; verify special characters in the password are URL-encoded."
+      );
+    }
+  }
+
+  const sanitizedMessage = String(error?.message || error || "Database connection failed.")
+    .replace(/postgres(?:ql)?:\/\/[^\s"'`]+/gi, "postgresql://[REDACTED]");
+
+  const isAuthError =
+    error?.errorCode === "P1000" ||
+    /authentication failed/i.test(sanitizedMessage);
+
+  if (isAuthError) {
+    hints.push(
+      "Verify the database password matches your current Supabase password (resetting the password invalidates the old value) and that special characters are URL-encoded."
+    );
+  }
+
+  if (hints.length === 0) {
+    return sanitizedMessage;
+  }
+
+  return `${sanitizedMessage}\nConfiguration hints:\n- ${hints.join("\n- ")}`;
+};
+
 const createPrismaStore = () => {
   const prisma = new PrismaClient();
 
@@ -62,7 +131,14 @@ const createPrismaStore = () => {
   });
 
   const init = async () => {
-    await prisma.$connect();
+    try {
+      await prisma.$connect();
+    } catch (error) {
+      const diagnostic = diagnoseDatabaseConnectionError(process.env.DATABASE_URL, error);
+      const wrapped = new Error(diagnostic);
+      wrapped.code = error?.errorCode || error?.code;
+      throw wrapped;
+    }
 
     // Ensure core 5 service categories exist idempotently
     for (const category of SERVICE_CATEGORIES) {
@@ -697,6 +773,10 @@ const createPrismaStore = () => {
         throw new AppError(409, "Selected mechanic account is not active.");
       }
 
+      if (request.customerId === mechanic.userId) {
+        throw new AppError(409, "A mechanic cannot be assigned to their own service request.");
+      }
+
       const activeJobs = await tx.serviceRequest.count({
         where: {
           assignedMechanicId: mechanic.id,
@@ -1142,6 +1222,105 @@ const createPrismaStore = () => {
     return existing;
   };
 
+  const createPasswordResetToken = async (userId, tokenHash, expiresAt) => {
+    const now = new Date();
+    return prisma.$transaction(async (tx) => {
+      // Invalidate any previous unused reset tokens for this user so only the newest link works
+      await tx.passwordResetToken.updateMany({
+        where: { userId, usedAt: null },
+        data: { usedAt: now }
+      });
+
+      const created = await tx.passwordResetToken.create({
+        data: {
+          userId,
+          tokenHash,
+          expiresAt
+        },
+        select: {
+          id: true,
+          userId: true,
+          expiresAt: true,
+          createdAt: true
+        }
+      });
+
+      // Opportunistically clean up expired tokens older than 24 hours
+      await tx.passwordResetToken
+        .deleteMany({
+          where: {
+            expiresAt: { lt: new Date(now.getTime() - 24 * 60 * 60 * 1000) }
+          }
+        })
+        .catch(() => {});
+
+      return created;
+    });
+  };
+
+  const invalidatePasswordResetToken = async (tokenHash) => {
+    if (!tokenHash) return;
+    await prisma.passwordResetToken
+      .updateMany({
+        where: { tokenHash, usedAt: null },
+        data: { usedAt: new Date() }
+      })
+      .catch(() => {});
+  };
+
+  const consumePasswordResetTokenAndResetPassword = async (tokenHash, newPasswordHash) => {
+    const now = new Date();
+    return prisma.$transaction(async (tx) => {
+      const record = await tx.passwordResetToken.findUnique({
+        where: { tokenHash }
+      });
+
+      if (!record) {
+        throw new AppError(400, "This password reset link is invalid or has expired.");
+      }
+
+      if (record.usedAt !== null) {
+        throw new AppError(400, "This password reset link has already been used.");
+      }
+
+      if (record.expiresAt <= now) {
+        throw new AppError(400, "This password reset link has expired. Please request a new one.");
+      }
+
+      // Atomic conditional claim prevents concurrent reuse of the same token
+      const claimed = await tx.passwordResetToken.updateMany({
+        where: {
+          id: record.id,
+          usedAt: null,
+          expiresAt: { gt: now }
+        },
+        data: { usedAt: now }
+      });
+
+      if (claimed.count !== 1) {
+        throw new AppError(400, "This password reset link is invalid or has already been used.");
+      }
+
+      // Invalidate any other outstanding tokens for this user
+      await tx.passwordResetToken.updateMany({
+        where: { userId: record.userId, usedAt: null },
+        data: { usedAt: now }
+      });
+
+      // Update password hash and increment tokenVersion to invalidate all existing sessions
+      const updatedUser = await tx.user.update({
+        where: { id: record.userId },
+        data: {
+          passwordHash: newPasswordHash,
+          tokenVersion: { increment: 1 }
+        },
+        select: { id: true, role: true, tokenVersion: true }
+      });
+
+      return updatedUser;
+    });
+  };
+
   return {
     mode: "postgresql",
     init,
@@ -1156,6 +1335,9 @@ const createPrismaStore = () => {
     buildAuthUserPayload,
     revokeToken,
     isTokenRevoked,
+    createPasswordResetToken,
+    invalidatePasswordResetToken,
+    consumePasswordResetTokenAndResetPassword,
     applyMechanic,
     listMechanicApplications,
     listApprovedMechanics,
@@ -1181,4 +1363,4 @@ const createPrismaStore = () => {
   };
 };
 
-module.exports = { createPrismaStore };
+module.exports = { createPrismaStore, diagnoseDatabaseConnectionError };

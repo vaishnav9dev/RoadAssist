@@ -20,6 +20,9 @@ const extractTokenFromRequest = (req) => {
   return { token: null, source: null };
 };
 
+const isCrossSiteEmbedEnabled = () =>
+  String(process.env.ALLOW_CROSS_SITE_EMBED || "").trim().toLowerCase() === "true";
+
 const getSessionCookieOptions = (req) => {
   const isProduction = process.env.NODE_ENV === "production";
   const forwardedProto = String(req.headers["x-forwarded-proto"] || "")
@@ -27,13 +30,16 @@ const getSessionCookieOptions = (req) => {
     .trim()
     .toLowerCase();
   const isHttps = req.secure || forwardedProto === "https";
-  const useCrossSiteSecureCookie = isProduction || isHttps;
+  // Standalone same-origin production deployments default to SameSite=Lax for stronger CSRF protection.
+  // Cross-site iframe previews (e.g. dev preview HTTPS proxy or explicit ALLOW_CROSS_SITE_EMBED=true)
+  // intentionally opt into SameSite=None; Secure; Partitioned.
+  const useCrossSiteCookie = isCrossSiteEmbedEnabled() || (!isProduction && isHttps);
 
   return {
     httpOnly: true,
-    secure: useCrossSiteSecureCookie,
-    sameSite: useCrossSiteSecureCookie ? "none" : "lax",
-    ...(useCrossSiteSecureCookie ? { partitioned: true } : {}),
+    secure: isProduction || isHttps || useCrossSiteCookie,
+    sameSite: useCrossSiteCookie ? "none" : "lax",
+    ...(useCrossSiteCookie ? { partitioned: true } : {}),
     path: "/",
     maxAge: 7 * 24 * 60 * 60 * 1000
   };
@@ -107,7 +113,9 @@ const authenticateToken = async (req, res, next) => {
   }
 
   try {
-    const decoded = jwt.verify(token, process.env.JWT_SECRET);
+    const decoded = jwt.verify(token, process.env.JWT_SECRET, {
+      algorithms: ["HS256"]
+    });
     const store = getStore();
 
     if (await store.isTokenRevoked(decoded.jti)) {
@@ -122,6 +130,17 @@ const authenticateToken = async (req, res, next) => {
       return res.status(401).json({
         success: false,
         message: "User account no longer exists. Please log in again."
+      });
+    }
+
+    // Invalidate sessions issued before the user's latest password reset (tokenVersion bump).
+    // Pre-migration JWTs without `tv` are treated as version 0 for seamless rollout.
+    const tokenVersion = typeof decoded.tv === "number" ? decoded.tv : 0;
+    const currentTokenVersion = typeof user.tokenVersion === "number" ? user.tokenVersion : 0;
+    if (tokenVersion !== currentTokenVersion) {
+      return res.status(401).json({
+        success: false,
+        message: "Your session has been invalidated. Please log in again."
       });
     }
 
@@ -170,6 +189,8 @@ const authenticateToken = async (req, res, next) => {
 
 module.exports = authenticateToken;
 module.exports.SESSION_COOKIE_NAME = SESSION_COOKIE_NAME;
+module.exports.getSessionCookieOptions = getSessionCookieOptions;
+module.exports.isCrossSiteEmbedEnabled = isCrossSiteEmbedEnabled;
 module.exports.setSessionCookie = setSessionCookie;
 module.exports.clearSessionCookie = clearSessionCookie;
 module.exports.verifyCsrfForCookieAuth = verifyCsrfForCookieAuth;

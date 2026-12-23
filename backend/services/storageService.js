@@ -1,16 +1,29 @@
 const fs = require("fs/promises");
 const path = require("path");
 const crypto = require("crypto");
+const { createClient } = require("@supabase/supabase-js");
 const { AppError } = require("../utils/validation");
 
 const MAX_PHOTO_BYTES = 5 * 1024 * 1024; // 5 MB
 const LOCAL_UPLOAD_DIR = path.resolve(__dirname, "../uploads");
+const DEFAULT_SUPABASE_BUCKET = "vehicle-photos";
+const SUPPORTED_PROVIDERS = new Set(["local", "supabase", "s3"]);
 
 const ALLOWED_MIME_TYPES = new Map([
   ["image/jpeg", ".jpg"],
   ["image/png", ".png"],
   ["image/webp", ".webp"]
 ]);
+
+let cachedSupabaseClient = null;
+let cachedSupabaseKey = "";
+let supabaseClientFactoryForTests = null;
+
+const setSupabaseClientFactoryForTests = (factory = null) => {
+  supabaseClientFactoryForTests = typeof factory === "function" ? factory : null;
+  cachedSupabaseClient = null;
+  cachedSupabaseKey = "";
+};
 
 const detectImageMimeFromMagicBytes = (buffer) => {
   if (!Buffer.isBuffer(buffer) || buffer.length < 12) {
@@ -45,22 +58,136 @@ const detectImageMimeFromMagicBytes = (buffer) => {
 
 const getStorageProvider = () => {
   const raw = (process.env.STORAGE_PROVIDER || "local").trim().toLowerCase();
-  return raw === "s3" ? "s3" : "local";
+  if (!SUPPORTED_PROVIDERS.has(raw)) {
+    throw new AppError(
+      503,
+      "Unsupported photo storage provider configured on this server."
+    );
+  }
+  return raw;
 };
 
-const resolveSafeLocalPath = (storageKey) => {
-  if (typeof storageKey !== "string" || !storageKey || storageKey.includes("\0")) {
+const assertSafeStorageKey = (storageKey) => {
+  if (
+    typeof storageKey !== "string" ||
+    !storageKey ||
+    storageKey.includes("\0") ||
+    storageKey.includes("/") ||
+    storageKey.includes("\\") ||
+    storageKey.includes("..")
+  ) {
     throw new AppError(400, "Invalid photo storage key.");
   }
   const safeBase = path.basename(storageKey);
-  if (safeBase !== storageKey) {
+  if (safeBase !== storageKey || safeBase === "." || safeBase === "..") {
     throw new AppError(400, "Invalid photo storage key.");
   }
+  return safeBase;
+};
+
+const resolveSafeLocalPath = (storageKey) => {
+  const safeBase = assertSafeStorageKey(storageKey);
   const resolved = path.resolve(LOCAL_UPLOAD_DIR, safeBase);
   if (!resolved.startsWith(LOCAL_UPLOAD_DIR + path.sep)) {
     throw new AppError(400, "Invalid photo storage path.");
   }
   return resolved;
+};
+
+const formatSafeStorageError = (error) => {
+  const statusCode =
+    error?.statusCode ?? error?.status ?? error?.originalError?.status ?? null;
+  const code = typeof error?.code === "string" ? error.code : null;
+  const name = typeof error?.name === "string" ? error.name : "StorageError";
+  return {
+    name,
+    ...(statusCode !== null && statusCode !== undefined ? { statusCode } : {}),
+    ...(code ? { code } : {})
+  };
+};
+
+const getSupabaseStorageConfig = () => {
+  const url = (process.env.SUPABASE_URL || "").trim().replace(/\/+$/, "");
+  const serviceRoleKey = (process.env.SUPABASE_SERVICE_ROLE_KEY || "").trim();
+  const bucket = (process.env.SUPABASE_STORAGE_BUCKET || DEFAULT_SUPABASE_BUCKET).trim();
+
+  if (!url || !serviceRoleKey) {
+    throw new AppError(
+      503,
+      "Supabase vehicle photo storage is selected but not configured on this server."
+    );
+  }
+
+  let parsed;
+  try {
+    parsed = new URL(url);
+  } catch {
+    throw new AppError(
+      503,
+      "Supabase storage URL configuration is invalid."
+    );
+  }
+
+  const isLocalhost =
+    parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1";
+  const allowHttpLocal =
+    process.env.NODE_ENV !== "production" && isLocalhost && parsed.protocol === "http:";
+
+  if ((parsed.protocol !== "https:" && !allowHttpLocal) || parsed.username || parsed.password) {
+    throw new AppError(
+      503,
+      "Supabase storage URL configuration is invalid."
+    );
+  }
+
+  if (!bucket || !/^[a-z0-9][a-z0-9._-]{1,62}$/i.test(bucket)) {
+    throw new AppError(
+      503,
+      "Supabase storage bucket configuration is invalid."
+    );
+  }
+
+  return { url, serviceRoleKey, bucket };
+};
+
+const getSupabaseStorageClient = () => {
+  const config = getSupabaseStorageConfig();
+
+  if (supabaseClientFactoryForTests) {
+    return {
+      client: supabaseClientFactoryForTests(config),
+      bucket: config.bucket
+    };
+  }
+
+  const cacheKey = `${config.url}|${crypto
+    .createHash("sha256")
+    .update(config.serviceRoleKey)
+    .digest("hex")}`;
+
+  if (!cachedSupabaseClient || cachedSupabaseKey !== cacheKey) {
+    cachedSupabaseClient = createClient(config.url, config.serviceRoleKey, {
+      auth: {
+        autoRefreshToken: false,
+        persistSession: false
+      }
+    });
+    cachedSupabaseKey = cacheKey;
+  }
+
+  return {
+    client: cachedSupabaseClient,
+    bucket: config.bucket
+  };
+};
+
+const isNotFoundStorageError = (error) => {
+  const status = Number(error?.statusCode ?? error?.status ?? 0);
+  if (status === 404 || status === 400) {
+    const msg = String(error?.message || "").toLowerCase();
+    return status === 404 || msg.includes("not found") || msg.includes("object not found");
+  }
+  return false;
 };
 
 const validatePhotoFile = (file) => {
@@ -117,7 +244,38 @@ const assertS3Configured = () => {
 
 const saveVehiclePhoto = async (validatedFile) => {
   const provider = getStorageProvider();
-  const storageKey = `${crypto.randomUUID()}${validatedFile.extension}`;
+  const storageKey = assertSafeStorageKey(`${crypto.randomUUID()}${validatedFile.extension}`);
+
+  if (provider === "supabase") {
+    const { client, bucket } = getSupabaseStorageClient();
+    const { error } = await client.storage
+      .from(bucket)
+      .upload(storageKey, validatedFile.buffer, {
+        contentType: validatedFile.mimeType,
+        upsert: false
+      });
+
+    if (error) {
+      console.error("Vehicle photo upload failed:", {
+        provider: "supabase",
+        bucket,
+        storageKey,
+        ...formatSafeStorageError(error)
+      });
+      throw new AppError(
+        502,
+        "Unable to store vehicle photograph in cloud storage."
+      );
+    }
+
+    return {
+      storageProvider: "supabase",
+      storageKey,
+      mimeType: validatedFile.mimeType,
+      sizeBytes: validatedFile.sizeBytes,
+      originalName: validatedFile.originalName
+    };
+  }
 
   if (provider === "s3") {
     assertS3Configured();
@@ -125,7 +283,7 @@ const saveVehiclePhoto = async (validatedFile) => {
     // without an installed object-storage SDK adapter.
     throw new AppError(
       503,
-      "S3 object storage credentials detected, but the S3 SDK upload adapter is not yet enabled in this build. Set STORAGE_PROVIDER=local for local development or attach an S3 client adapter."
+      "S3 object storage credentials detected, but the S3 SDK upload adapter is not yet enabled in this build. Set STORAGE_PROVIDER=local for local development or STORAGE_PROVIDER=supabase for Supabase Storage."
     );
   }
 
@@ -147,6 +305,47 @@ const readVehiclePhoto = async (photoRecord) => {
     throw new AppError(404, "Vehicle photo not found.");
   }
 
+  const safeKey = assertSafeStorageKey(photoRecord.storageKey);
+  const safeMime = ALLOWED_MIME_TYPES.has(photoRecord.mimeType)
+    ? photoRecord.mimeType
+    : "application/octet-stream";
+
+  if (photoRecord.storageProvider === "supabase") {
+    const { client, bucket } = getSupabaseStorageClient();
+    const { data, error } = await client.storage.from(bucket).download(safeKey);
+
+    if (error) {
+      if (isNotFoundStorageError(error)) {
+        throw new AppError(404, "Vehicle photo file is unavailable.");
+      }
+      console.error("Vehicle photo download failed:", {
+        provider: "supabase",
+        bucket,
+        storageKey: safeKey,
+        ...formatSafeStorageError(error)
+      });
+      throw new AppError(
+        502,
+        "Unable to retrieve vehicle photograph from cloud storage."
+      );
+    }
+
+    if (!data) {
+      throw new AppError(404, "Vehicle photo file is unavailable.");
+    }
+
+    const buffer = Buffer.isBuffer(data)
+      ? data
+      : data instanceof Uint8Array
+        ? Buffer.from(data)
+        : Buffer.from(await data.arrayBuffer());
+
+    return {
+      buffer,
+      mimeType: safeMime
+    };
+  }
+
   if (photoRecord.storageProvider === "s3") {
     assertS3Configured();
     throw new AppError(
@@ -155,14 +354,19 @@ const readVehiclePhoto = async (photoRecord) => {
     );
   }
 
-  const filePath = resolveSafeLocalPath(photoRecord.storageKey);
+  if (photoRecord.storageProvider !== "local") {
+    throw new AppError(
+      502,
+      "Unsupported photo storage provider for this record."
+    );
+  }
+
+  const filePath = resolveSafeLocalPath(safeKey);
   try {
     const buffer = await fs.readFile(filePath);
     return {
       buffer,
-      mimeType: ALLOWED_MIME_TYPES.has(photoRecord.mimeType)
-        ? photoRecord.mimeType
-        : "application/octet-stream"
+      mimeType: safeMime
     };
   } catch (err) {
     if (err.code === "ENOENT") {
@@ -174,34 +378,76 @@ const readVehiclePhoto = async (photoRecord) => {
 
 const deleteVehiclePhoto = async (photoRecord) => {
   if (!photoRecord) return;
+
+  if (photoRecord.storageProvider === "supabase") {
+    try {
+      const safeKey = assertSafeStorageKey(photoRecord.storageKey);
+      const { client, bucket } = getSupabaseStorageClient();
+      const { error } = await client.storage.from(bucket).remove([safeKey]);
+      if (error) {
+        console.error("Vehicle photo deletion failed:", {
+          provider: "supabase",
+          bucket,
+          storageKey: safeKey,
+          ...formatSafeStorageError(error)
+        });
+      }
+    } catch (error) {
+      console.error("Vehicle photo deletion failed:", {
+        provider: "supabase",
+        storageKey: typeof photoRecord.storageKey === "string" ? path.basename(photoRecord.storageKey) : "invalid",
+        ...formatSafeStorageError(error)
+      });
+    }
+    return;
+  }
+
   if (photoRecord.storageProvider === "local") {
     try {
       const filePath = resolveSafeLocalPath(photoRecord.storageKey);
       await fs.unlink(filePath);
-    } catch {
-      // Ignore missing file on cleanup.
+    } catch (err) {
+      if (err?.code !== "ENOENT") {
+        console.error("Vehicle photo deletion failed:", {
+          provider: "local",
+          storageKey: typeof photoRecord.storageKey === "string" ? path.basename(photoRecord.storageKey) : "invalid",
+          ...formatSafeStorageError(err)
+        });
+      }
     }
   }
 };
 
 const isLocalStorageAllowedInEnv = () => {
   const isProduction = process.env.NODE_ENV === "production";
-  const provider = getStorageProvider();
+  let provider = "local";
+  try {
+    provider = getStorageProvider();
+  } catch {
+    return {
+      provider: "invalid",
+      persistentNotice:
+        "Unsupported STORAGE_PROVIDER configured; set STORAGE_PROVIDER to local or supabase."
+    };
+  }
   return {
     provider,
     persistentNotice:
       isProduction && provider === "local"
-        ? "Local photo storage is ephemeral on most cloud platforms; configure object storage for durable production uploads."
+        ? "Local photo storage is ephemeral on most cloud platforms; configure Supabase Storage (STORAGE_PROVIDER=supabase) for durable production uploads."
         : null
   };
 };
 
 module.exports = {
   MAX_PHOTO_BYTES,
+  DEFAULT_SUPABASE_BUCKET,
   validatePhotoFile,
   saveVehiclePhoto,
   readVehiclePhoto,
   deleteVehiclePhoto,
   getStorageProvider,
-  isLocalStorageAllowedInEnv
+  getSupabaseStorageConfig,
+  isLocalStorageAllowedInEnv,
+  setSupabaseClientFactoryForTests
 };

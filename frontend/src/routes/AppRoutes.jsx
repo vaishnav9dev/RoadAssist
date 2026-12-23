@@ -11,6 +11,7 @@ import AdminDashboard from "../pages/AdminDashboard";
 import RequestPage from "../pages/RequestPage";
 import SuccessPage from "../pages/SuccessPage";
 import ForgotPasswordPage from "../pages/ForgotPassword";
+import ResetPasswordPage from "../pages/ResetPasswordPage";
 import MechanicApplicationPage from "../pages/MechanicApplicationPage";
 import NearbyServicesPage from "../pages/NearbyServicesPages";
 import NotFoundPage from "../pages/NotFoundPage";
@@ -24,6 +25,7 @@ function AppRoutes() {
           <Route path="/login" element={<LoginPage />} />
           <Route path="/register" element={<RegisterPage />} />
           <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+          <Route path="/reset-password" element={<ResetPasswordPage />} />
           <Route path="/nearby" element={<NearbyServicesPage />} />
           <Route path="/success" element={<SuccessPage />} />
 

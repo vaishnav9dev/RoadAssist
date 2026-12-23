@@ -12,6 +12,7 @@ const {
   parsePagination,
   AppError
 } = require("../utils/validation");
+const { logServerError } = require("../utils/logger");
 
 const handleError = (res, error, fallbackMessage) => {
   if (error instanceof AppError) {
@@ -20,7 +21,7 @@ const handleError = (res, error, fallbackMessage) => {
       message: error.message
     });
   }
-  console.error(fallbackMessage, error);
+  logServerError(fallbackMessage, error);
   return res.status(500).json({
     success: false,
     message: fallbackMessage

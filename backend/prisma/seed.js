@@ -1,8 +1,5 @@
 require("dotenv").config();
 const bcrypt = require("bcryptjs");
-const { PrismaClient } = require("@prisma/client");
-
-const prisma = new PrismaClient();
 
 const DEFAULT_SERVICE_CATEGORIES = [
   {
@@ -73,7 +70,10 @@ const DEMO_DIRECTORY_ENTRIES = [
   }
 ];
 
-async function main() {
+async function runSeed({ prisma, env = process.env, logger = console } = {}) {
+  const isProduction =
+    String(env.NODE_ENV || "").trim().toLowerCase() === "production";
+
   for (const category of DEFAULT_SERVICE_CATEGORIES) {
     await prisma.serviceCategory.upsert({
       where: { slug: category.slug },
@@ -87,26 +87,30 @@ async function main() {
     });
   }
 
-  const existingDirectoryCount = await prisma.directoryEntry.count();
-  if (existingDirectoryCount === 0) {
-    for (const entry of DEMO_DIRECTORY_ENTRIES) {
-      await prisma.directoryEntry.create({ data: entry });
+  if (isProduction) {
+    logger.log("Skipping demo directory seed in production.");
+  } else {
+    const existingDirectoryCount = await prisma.directoryEntry.count();
+    if (existingDirectoryCount === 0) {
+      for (const entry of DEMO_DIRECTORY_ENTRIES) {
+        await prisma.directoryEntry.create({ data: entry });
+      }
     }
   }
 
   // Optional environment-driven admin initialization (never hardcoded credentials)
-  const adminEmail = (process.env.ADMIN_EMAIL || "").trim().toLowerCase();
-  const adminPassword = process.env.ADMIN_PASSWORD || "";
-  const adminName = (process.env.ADMIN_NAME || "").trim() || "Admin";
-  const adminPhone = /^\d{10}$/.test((process.env.ADMIN_PHONE || "").trim())
-    ? process.env.ADMIN_PHONE.trim()
+  const adminEmail = (env.ADMIN_EMAIL || "").trim().toLowerCase();
+  const adminPassword = env.ADMIN_PASSWORD || "";
+  const adminName = (env.ADMIN_NAME || "").trim() || "Admin";
+  const adminPhone = /^\d{10}$/.test((env.ADMIN_PHONE || "").trim())
+    ? env.ADMIN_PHONE.trim()
     : "0000000000";
 
   if (adminEmail && adminPassword) {
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(adminEmail)) {
-      console.warn("Skipping admin seed: ADMIN_EMAIL is invalid.");
+      logger.warn("Skipping admin seed: ADMIN_EMAIL is invalid.");
     } else if (adminPassword.length < 8) {
-      console.warn("Skipping admin seed: ADMIN_PASSWORD must be at least 8 characters.");
+      logger.warn("Skipping admin seed: ADMIN_PASSWORD must be at least 8 characters.");
     } else {
       const existingAdmin = await prisma.user.findUnique({
         where: { email: adminEmail }
@@ -122,27 +126,42 @@ async function main() {
             role: "admin"
           }
         });
-        console.log(`Seeded admin account for ${adminEmail}.`);
+        logger.log(`Seeded admin account for ${adminEmail}.`);
       } else if (existingAdmin.role !== "admin") {
-        console.warn(
+        logger.warn(
           `Existing account found for ${adminEmail} with role "${existingAdmin.role}"; refusing to elevate automatically during seed.`
         );
       } else {
-        console.log(`Admin account already exists for ${adminEmail}.`);
+        logger.log(`Admin account already exists for ${adminEmail}.`);
       }
     }
   } else {
-    console.log("Skipping admin seed: ADMIN_EMAIL and ADMIN_PASSWORD are not both set.");
+    logger.log("Skipping admin seed: ADMIN_EMAIL and ADMIN_PASSWORD are not both set.");
   }
 
-  console.log("RoadAssist seed completed.");
+  logger.log("RoadAssist seed completed.");
 }
 
-main()
-  .catch((error) => {
-    console.error("Seed failed:", error);
-    process.exit(1);
-  })
-  .finally(async () => {
+async function main() {
+  const { PrismaClient } = require("@prisma/client");
+  const prisma = new PrismaClient();
+  try {
+    await runSeed({ prisma });
+  } finally {
     await prisma.$disconnect();
+  }
+}
+
+if (require.main === module) {
+  const { logServerError } = require("../utils/logger");
+  main().catch((error) => {
+    logServerError("Seed failed:", error);
+    process.exit(1);
   });
+}
+
+module.exports = {
+  runSeed,
+  DEFAULT_SERVICE_CATEGORIES,
+  DEMO_DIRECTORY_ENTRIES
+};

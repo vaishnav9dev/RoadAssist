@@ -4,7 +4,7 @@ const express = require("express");
 const cors = require("cors");
 const helmet = require("helmet");
 const cookieParser = require("cookie-parser");
-const rateLimit = require("express-rate-limit");
+const { rateLimit } = require("express-rate-limit");
 const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
 const path = require("path");
@@ -15,9 +15,12 @@ const authenticateToken = require("./middleware/authMiddleware");
 const {
   setSessionCookie,
   clearSessionCookie,
-  verifyCsrfForCookieAuth
+  verifyCsrfForCookieAuth,
+  isCrossSiteEmbedEnabled
 } = require("./middleware/authMiddleware");
 const { isLocalStorageAllowedInEnv } = require("./services/storageService");
+const { sendPasswordResetEmail } = require("./services/emailService");
+const { logServerError } = require("./utils/logger");
 const {
   cleanString,
   normalizeEmail,
@@ -46,13 +49,86 @@ const configureJwtSecret = (isProduction) => {
       "[DEV ONLY] JWT_SECRET is not set. Generated an ephemeral secret for this process; " +
         "existing sessions will be invalidated on restart. Configure JWT_SECRET in .env for persistent sessions."
     );
-  } else if (isProduction && configured.length < 16) {
+  } else if (isProduction && Buffer.byteLength(configured, "utf8") < 32) {
     throw new Error(
-      "JWT_SECRET must be at least 16 characters long in production."
+      "JWT_SECRET must be at least 32 bytes long in production."
     );
   } else {
     process.env.JWT_SECRET = configured;
   }
+};
+
+const isValidPostgresUrl = (rawValue) => {
+  if (typeof rawValue !== "string") {
+    return false;
+  }
+  const trimmed = rawValue.trim();
+  if (!/^postgres(?:ql)?:\/\//i.test(trimmed)) {
+    return false;
+  }
+  try {
+    const parsed = new URL(trimmed);
+    return (
+      (parsed.protocol === "postgres:" || parsed.protocol === "postgresql:") &&
+      Boolean(parsed.hostname)
+    );
+  } catch {
+    return false;
+  }
+};
+
+const parseAndValidateCorsOrigins = (rawValue, isProduction) => {
+  if (typeof rawValue !== "string" || !rawValue.trim()) {
+    return [];
+  }
+
+  const origins = new Set();
+  const entries = rawValue
+    .split(",")
+    .map((origin) => origin.trim().replace(/\/+$/, ""))
+    .filter(Boolean);
+
+  for (const entry of entries) {
+    if (entry === "*") {
+      if (isProduction) {
+        throw new Error(
+          "CORS_ORIGINS cannot include wildcard '*' in production."
+        );
+      }
+      continue;
+    }
+
+    let parsed;
+    try {
+      parsed = new URL(entry);
+    } catch {
+      throw new Error(
+        "CORS_ORIGINS contains an invalid origin URL. Provide comma-separated http(s) origins."
+      );
+    }
+
+    if (parsed.username || parsed.password) {
+      throw new Error(
+        "CORS_ORIGINS entries must not contain embedded credentials."
+      );
+    }
+
+    if (isProduction && parsed.protocol !== "https:") {
+      throw new Error(
+        "CORS_ORIGINS entries must use https:// in production."
+      );
+    }
+
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+      throw new Error(
+        "CORS_ORIGINS entries must use http:// or https://."
+      );
+    }
+
+    origins.add(parsed.origin);
+  }
+
+  return Array.from(origins);
 };
 
 const getEnvAdminConfig = () => {
@@ -83,7 +159,72 @@ const getEnvAdminConfig = () => {
   };
 };
 
-const createApp = ({ disableRateLimit = false } = {}) => {
+const API_PATH_PREFIXES = [
+  "/auth/",
+  "/register",
+  "/login",
+  "/me",
+  "/logout",
+  "/services",
+  "/request-mechanic",
+  "/requests",
+  "/assign-request",
+  "/accept-request",
+  "/decline-request",
+  "/update-status",
+  "/cancel-request",
+  "/delete-request",
+  "/apply-mechanic",
+  "/mechanic-applications",
+  "/approved-mechanics",
+  "/approve-mechanic",
+  "/reject-mechanic",
+  "/directory",
+  "/admin/directory"
+];
+
+const SAFE_PRISMA_DIAGNOSTICS = {
+  P1000: "Authentication failed against the PostgreSQL server.",
+  P1001: "Database server could not be reached.",
+  P1002: "Database connection timed out.",
+  P1003: "Specified database does not exist.",
+  P1012: "Invalid database configuration or missing DATABASE_URL.",
+  P1013: "Provided DATABASE_URL connection string is invalid.",
+  P1017: "Database server closed the connection.",
+  P2021: "Required database table does not exist (run database migrations)."
+};
+
+const getSafeDevDbDiagnostic = (error) => {
+  const candidates = [error?.errorCode, error?.code];
+  const matched = candidates.find(
+    (code) => typeof code === "string" && /^P\d{4}$/.test(code)
+  );
+  const rawMessage = String(error?.message || "");
+  let errorCode = matched || "UNKNOWN";
+
+  if (errorCode === "UNKNOWN") {
+    const codeInMessage = rawMessage.match(/\b(P\d{4})\b/);
+    if (codeInMessage && SAFE_PRISMA_DIAGNOSTICS[codeInMessage[1]]) {
+      errorCode = codeInMessage[1];
+    } else if (/authentication failed/i.test(rawMessage)) {
+      errorCode = "P1000";
+    } else if (/can't reach database server/i.test(rawMessage)) {
+      errorCode = "P1001";
+    } else if (/table .* does not exist/i.test(rawMessage)) {
+      errorCode = "P2021";
+    }
+  }
+
+  const message =
+    SAFE_PRISMA_DIAGNOSTICS[errorCode] ||
+    (errorCode !== "UNKNOWN"
+      ? "Prisma initialization or query error occurred."
+      : "Unclassified database initialization error.");
+
+  return { errorCode, message };
+};
+
+const createApp = ({ disableRateLimit = false, dbStartupError = null } = {}) => {
   const app = express();
   const isProduction = process.env.NODE_ENV === "production";
 
@@ -91,11 +232,33 @@ const createApp = ({ disableRateLimit = false } = {}) => {
   app.disable("etag");
   app.disable("x-powered-by");
 
+  const allowedOrigins = parseAndValidateCorsOrigins(
+    process.env.CORS_ORIGINS,
+    isProduction
+  );
+
+  // Enforce strict CSP and clickjacking protection for standalone production deployments.
+  // Dev preview and explicit cross-site embed mode (ALLOW_CROSS_SITE_EMBED=true) relax framing.
+  const enableStrictHeaders = isProduction && !isCrossSiteEmbedEnabled();
   app.use(
     helmet({
-      // Disabled so preview/embedding iframes and local dev assets render cleanly
-      contentSecurityPolicy: false,
-      frameguard: false,
+      contentSecurityPolicy: enableStrictHeaders
+        ? {
+            directives: {
+              defaultSrc: ["'self'"],
+              scriptSrc: ["'self'"],
+              styleSrc: ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com"],
+              fontSrc: ["'self'", "https://fonts.gstatic.com", "data:"],
+              imgSrc: ["'self'", "data:", "blob:"],
+              connectSrc: ["'self'", ...allowedOrigins],
+              objectSrc: ["'none'"],
+              baseUri: ["'self'"],
+              formAction: ["'self'"],
+              frameAncestors: ["'none'"]
+            }
+          }
+        : false,
+      frameguard: enableStrictHeaders ? { action: "deny" } : false,
       crossOriginResourcePolicy: { policy: "same-origin" }
     })
   );
@@ -107,12 +270,6 @@ const createApp = ({ disableRateLimit = false } = {}) => {
     res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, private");
     return next();
   });
-
-  const allowedOrigins = process.env.CORS_ORIGINS
-    ? process.env.CORS_ORIGINS.split(",")
-        .map((origin) => origin.trim().replace(/\/+$/, ""))
-        .filter(Boolean)
-    : [];
 
   if (allowedOrigins.length > 0) {
     app.use(cors({ origin: allowedOrigins, credentials: true }));
@@ -126,6 +283,7 @@ const createApp = ({ disableRateLimit = false } = {}) => {
 
   const noopLimiter = (_req, _res, next) => next();
 
+  // Note: express-rate-limit uses an in-memory store suitable for single-instance deployments.
   const authLimiter = disableRateLimit
     ? noopLimiter
     : rateLimit({
@@ -139,6 +297,32 @@ const createApp = ({ disableRateLimit = false } = {}) => {
         }
       });
 
+  const loginLimiter = disableRateLimit
+    ? noopLimiter
+    : rateLimit({
+        windowMs: 15 * 60 * 1000,
+        max: 15,
+        standardHeaders: true,
+        legacyHeaders: false,
+        message: {
+          success: false,
+          message: "Too many login attempts. Please try again shortly."
+        }
+      });
+
+  const registerLimiter = disableRateLimit
+    ? noopLimiter
+    : rateLimit({
+        windowMs: 15 * 60 * 1000,
+        max: 10,
+        standardHeaders: true,
+        legacyHeaders: false,
+        message: {
+          success: false,
+          message: "Too many registration attempts. Please try again shortly."
+        }
+      });
+
   const apiLimiter = disableRateLimit
     ? noopLimiter
     : rateLimit({
@@ -149,6 +333,19 @@ const createApp = ({ disableRateLimit = false } = {}) => {
         message: {
           success: false,
           message: "Too many requests. Please slow down and try again."
+        }
+      });
+
+  const passwordResetLimiter = disableRateLimit
+    ? noopLimiter
+    : rateLimit({
+        windowMs: 15 * 60 * 1000,
+        max: 10,
+        standardHeaders: true,
+        legacyHeaders: false,
+        message: {
+          success: false,
+          message: "Too many password reset requests. Please try again shortly."
         }
       });
 
@@ -170,6 +367,25 @@ const createApp = ({ disableRateLimit = false } = {}) => {
     apiLimiter
   );
 
+  // If a dev-only startup DB failure occurred, keep static UI/pre-warming alive
+  // while refusing to fall back silently to in-memory storage.
+  if (dbStartupError) {
+    app.use((req, res, next) => {
+      const isApiPath = API_PATH_PREFIXES.some(
+        (prefix) => req.path === prefix || req.path.startsWith(prefix.endsWith("/") ? prefix : `${prefix}/`)
+      );
+      if (!isApiPath) {
+        return next();
+      }
+      return res.status(503).json({
+        success: false,
+        database: "unavailable",
+        message:
+          "Database connection failed. Update DATABASE_URL in Secrets (check password and URL-encoding) and restart the server."
+      });
+    });
+  }
+
   // First-run development admin setup status (never exposes credentials)
   app.get("/auth/setup-status", async (_req, res) => {
     try {
@@ -184,7 +400,7 @@ const createApp = ({ disableRateLimit = false } = {}) => {
         canSetupAdmin
       });
     } catch (error) {
-      console.error("Setup status error:", error);
+      logServerError("Setup status error:", error);
       return res.status(500).json({
         success: false,
         message: "Unable to check setup status."
@@ -279,7 +495,7 @@ const createApp = ({ disableRateLimit = false } = {}) => {
           message: error.message
         });
       }
-      console.error("Admin setup error:", error);
+      logServerError("Admin setup error:", error);
       return res.status(500).json({
         success: false,
         message: "Internal server error."
@@ -288,7 +504,7 @@ const createApp = ({ disableRateLimit = false } = {}) => {
   });
 
   // Customer registration (role is always forced to "customer" — prevents mass assignment)
-  app.post("/register", authLimiter, async (req, res) => {
+  app.post("/register", registerLimiter, async (req, res) => {
     try {
       const name = cleanString(req.body?.name, 120);
       const email = normalizeEmail(req.body?.email);
@@ -352,7 +568,7 @@ const createApp = ({ disableRateLimit = false } = {}) => {
           message: error.message
         });
       }
-      console.error("Registration error:", error);
+      logServerError("Registration error:", error);
       return res.status(500).json({
         success: false,
         message: "Internal server error."
@@ -361,7 +577,7 @@ const createApp = ({ disableRateLimit = false } = {}) => {
   });
 
   // Login (sets HttpOnly session cookie + returns Bearer token for API clients)
-  app.post("/login", authLimiter, async (req, res) => {
+  app.post("/login", loginLimiter, async (req, res) => {
     try {
       const email = normalizeEmail(req.body?.email);
       const password = typeof req.body?.password === "string" ? req.body.password : "";
@@ -396,10 +612,11 @@ const createApp = ({ disableRateLimit = false } = {}) => {
           id: user.id,
           role: user.role,
           email: user.email,
-          jti
+          jti,
+          tv: typeof user.tokenVersion === "number" ? user.tokenVersion : 0
         },
         process.env.JWT_SECRET,
-        { expiresIn: "7d" }
+        { algorithm: "HS256", expiresIn: "7d" }
       );
 
       setSessionCookie(req, res, token);
@@ -422,7 +639,7 @@ const createApp = ({ disableRateLimit = false } = {}) => {
         mechanicProfile: payload.mechanicProfile
       });
     } catch (error) {
-      console.error("Login error:", error);
+      logServerError("Login error:", error);
       return res.status(500).json({
         success: false,
         message: "Internal server error."
@@ -449,7 +666,7 @@ const createApp = ({ disableRateLimit = false } = {}) => {
         user: payload
       });
     } catch (error) {
-      console.error("Profile fetch error:", error);
+      logServerError("Profile fetch error:", error);
       return res.status(500).json({
         success: false,
         message: "Unable to load profile."
@@ -468,11 +685,102 @@ const createApp = ({ disableRateLimit = false } = {}) => {
         message: "Logged out successfully."
       });
     } catch (error) {
-      console.error("Logout error:", error);
+      logServerError("Logout error:", error);
       clearSessionCookie(req, res);
       return res.status(500).json({
         success: false,
         message: "Unable to complete logout."
+      });
+    }
+  });
+
+  // Password recovery: request reset link (always returns identical generic response)
+  app.post("/auth/forgot-password", passwordResetLimiter, async (req, res) => {
+    const genericResponse = {
+      success: true,
+      message: "If an account exists for that email address, a password reset link has been sent."
+    };
+
+    try {
+      const email = normalizeEmail(req.body?.email);
+      if (!email || !isValidEmail(email)) {
+        return res.status(400).json({
+          success: false,
+          message: "Please provide a valid email address."
+        });
+      }
+
+      const store = getStore();
+      const user = await store.findUserByEmail(email);
+      if (!user) {
+        return res.status(200).json(genericResponse);
+      }
+
+      const rawToken = crypto.randomBytes(32).toString("hex");
+      const tokenHash = crypto.createHash("sha256").update(rawToken).digest("hex");
+      const expiresAt = new Date(Date.now() + 30 * 60 * 1000);
+
+      await store.createPasswordResetToken(user.id, tokenHash, expiresAt);
+
+      const delivery = await sendPasswordResetEmail({
+        to: user.email,
+        name: user.name,
+        token: rawToken
+      });
+
+      if (!delivery.sent) {
+        // Do not leave an undelivered reset token active in the database
+        await store.invalidatePasswordResetToken(tokenHash);
+      }
+
+      return res.status(200).json(genericResponse);
+    } catch (error) {
+      logServerError("Forgot password error:", error);
+      return res.status(200).json(genericResponse);
+    }
+  });
+
+  // Password recovery: reset password using single-use hashed token and revoke all sessions
+  app.post("/auth/reset-password", passwordResetLimiter, async (req, res) => {
+    try {
+      const rawToken = typeof req.body?.token === "string" ? req.body.token.trim() : "";
+      const newPassword = typeof req.body?.password === "string" ? req.body.password : "";
+
+      if (!rawToken || rawToken.length < 32 || rawToken.length > 256) {
+        return res.status(400).json({
+          success: false,
+          message: "This password reset link is invalid or has expired."
+        });
+      }
+
+      if (newPassword.length < 8) {
+        return res.status(400).json({
+          success: false,
+          message: "Password must contain at least 8 characters."
+        });
+      }
+
+      const tokenHash = crypto.createHash("sha256").update(rawToken).digest("hex");
+      const passwordHash = await bcrypt.hash(newPassword, 10);
+
+      await getStore().consumePasswordResetTokenAndResetPassword(tokenHash, passwordHash);
+      clearSessionCookie(req, res);
+
+      return res.status(200).json({
+        success: true,
+        message: "Your password has been reset successfully. Please sign in with your new password."
+      });
+    } catch (error) {
+      if (error instanceof AppError) {
+        return res.status(error.status).json({
+          success: false,
+          message: error.message
+        });
+      }
+      logServerError("Reset password error:", error);
+      return res.status(500).json({
+        success: false,
+        message: "Unable to reset password."
       });
     }
   });
@@ -486,7 +794,7 @@ const createApp = ({ disableRateLimit = false } = {}) => {
       }
       return res.json(categories.map((cat) => cat.name));
     } catch (error) {
-      console.error("Services error:", error);
+      logServerError("Services error:", error);
       return res.status(500).json({
         success: false,
         message: "Unable to load services."
@@ -501,9 +809,41 @@ const createApp = ({ disableRateLimit = false } = {}) => {
 
   // Health check (never exposes connection strings or credentials)
   app.get("/health", async (req, res) => {
+    const wantsDetails = req.query?.details === "true";
+
+    if (dbStartupError) {
+      if (wantsDetails) {
+        if (!isProduction) {
+          const diagnostic = getSafeDevDbDiagnostic(dbStartupError);
+          return res.status(503).json({
+            status: "error",
+            service: "RoadAssist",
+            database: "unavailable",
+            errorCode: diagnostic.errorCode,
+            message: diagnostic.message
+          });
+        }
+        return res.status(503).json({
+          status: "error",
+          service: "RoadAssist",
+          database: "unavailable"
+        });
+      }
+      if (!isProduction) {
+        return res
+          .status(200)
+          .send("RoadAssist Backend Running (Database Unavailable)");
+      }
+      return res.status(503).json({
+        status: "error",
+        service: "RoadAssist",
+        database: "unavailable"
+      });
+    }
+
     try {
       const dbStatus = await getStore().healthCheck();
-      if (req.query?.details === "true") {
+      if (wantsDetails) {
         return res.json({
           status: "ok",
           service: "RoadAssist",
@@ -512,7 +852,22 @@ const createApp = ({ disableRateLimit = false } = {}) => {
       }
       return res.status(200).send("RoadAssist Backend Running");
     } catch (error) {
-      console.error("Health check error:", error);
+      logServerError("Health check error:", error);
+      if (!wantsDetails && !isProduction) {
+        return res
+          .status(200)
+          .send("RoadAssist Backend Running (Database Unavailable)");
+      }
+      if (wantsDetails && !isProduction) {
+        const diagnostic = getSafeDevDbDiagnostic(error);
+        return res.status(503).json({
+          status: "error",
+          service: "RoadAssist",
+          database: "unavailable",
+          errorCode: diagnostic.errorCode,
+          message: diagnostic.message
+        });
+      }
       return res.status(503).json({
         status: "error",
         service: "RoadAssist",
@@ -541,7 +896,7 @@ const createApp = ({ disableRateLimit = false } = {}) => {
         message: "Invalid JSON request body."
       });
     }
-    console.error("Unhandled server error:", err);
+    logServerError("Unhandled server error:", err);
     return res.status(500).json({
       success: false,
       message: "Internal server error."
@@ -551,7 +906,7 @@ const createApp = ({ disableRateLimit = false } = {}) => {
   return app;
 };
 
-const initializeApplication = async () => {
+const initializeApplication = async ({ allowDegradedDev = false } = {}) => {
   const isProduction = process.env.NODE_ENV === "production";
   if (isProduction) {
     const missing = [];
@@ -565,12 +920,14 @@ const initializeApplication = async () => {
         : "";
 
     if (!jwtSecret) {
-      missing.push("JWT_SECRET (minimum 16 characters)");
-    } else if (jwtSecret.length < 16) {
-      missing.push("JWT_SECRET (must be at least 16 characters long)");
+      missing.push("JWT_SECRET (minimum 32 bytes)");
+    } else if (Buffer.byteLength(jwtSecret, "utf8") < 32) {
+      missing.push("JWT_SECRET (must be at least 32 bytes long)");
     }
     if (!databaseUrl) {
       missing.push("DATABASE_URL (PostgreSQL connection string)");
+    } else if (!isValidPostgresUrl(databaseUrl)) {
+      missing.push("DATABASE_URL (must be a valid postgres:// or postgresql:// URL)");
     }
     if (missing.length > 0) {
       throw new Error(
@@ -579,13 +936,34 @@ const initializeApplication = async () => {
           "Refusing to fall back to ephemeral secrets or in-memory storage."
       );
     }
+
+    parseAndValidateCorsOrigins(process.env.CORS_ORIGINS, true);
   }
 
   configureJwtSecret(isProduction);
 
   const store = getStore();
-  await store.init();
+  let dbStartupError = null;
+  try {
+    await store.init();
+  } catch (error) {
+    if (!allowDegradedDev || isProduction) {
+      throw error;
+    }
+    dbStartupError = error;
+    const diagnostic = getSafeDevDbDiagnostic(error);
+    console.error(
+      "[DEV ONLY] PostgreSQL connection failed during startup. Keeping preview server alive in degraded mode (API returns 503; NOT falling back to in-memory storage):",
+      diagnostic
+    );
+  }
 
+  if (dbStartupError) {
+    store.dbStartupError = dbStartupError;
+    return store;
+  }
+
+  store.dbStartupError = null;
   const storageInfo = isLocalStorageAllowedInEnv();
   if (storageInfo.persistentNotice) {
     console.warn(`[STORAGE] ${storageInfo.persistentNotice}`);
@@ -609,7 +987,7 @@ const initializeApplication = async () => {
         phone: envAdmin.phone,
         passwordHash
       });
-      console.log(`Admin account verified from environment for ${envAdmin.email}.`);
+      console.log("Admin account verified from environment.");
     }
   } else if (isProduction) {
     console.warn(
@@ -626,20 +1004,47 @@ const initializeApplication = async () => {
 };
 
 const startServer = async () => {
-  const store = await initializeApplication();
-  const app = createApp();
+  const isProduction = process.env.NODE_ENV === "production";
+  const store = await initializeApplication({ allowDegradedDev: !isProduction });
+  const app = createApp({ dbStartupError: store.dbStartupError || null });
   const PORT = Number(process.env.PORT) || 3000;
 
   const server = app.listen(PORT, "0.0.0.0", () => {
+    const storageLabel = store.dbStartupError
+      ? `${store.mode} — UNAVAILABLE (degraded dev mode)`
+      : store.mode;
     console.log(
-      `RoadAssist running on http://0.0.0.0:${PORT} (storage: ${store.mode})`
+      `RoadAssist running on http://0.0.0.0:${PORT} (storage: ${storageLabel})`
     );
   });
 
+  let shuttingDown = false;
   const shutdown = async () => {
+    if (shuttingDown) {
+      return;
+    }
+    shuttingDown = true;
+
+    const forceTimer = setTimeout(() => {
+      if (typeof server.closeAllConnections === "function") {
+        server.closeAllConnections();
+      }
+      process.exit(1);
+    }, 10_000);
+    if (typeof forceTimer.unref === "function") {
+      forceTimer.unref();
+    }
+
     server.close(async () => {
-      await store.close();
-      process.exit(0);
+      try {
+        await store.close();
+        clearTimeout(forceTimer);
+        process.exit(0);
+      } catch (error) {
+        logServerError("Shutdown cleanup error:", error);
+        clearTimeout(forceTimer);
+        process.exit(1);
+      }
     });
   };
 
@@ -651,7 +1056,7 @@ const startServer = async () => {
 
 if (require.main === module) {
   startServer().catch((error) => {
-    console.error("Failed to start RoadAssist server:", error.message || error);
+    logServerError("Failed to start RoadAssist server:", error);
     process.exit(1);
   });
 }
@@ -660,5 +1065,8 @@ module.exports = {
   createApp,
   initializeApplication,
   startServer,
-  configureJwtSecret
+  configureJwtSecret,
+  parseAndValidateCorsOrigins,
+  isValidPostgresUrl,
+  getSafeDevDbDiagnostic
 };

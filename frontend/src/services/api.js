@@ -110,6 +110,8 @@ const PUBLIC_AUTH_ENDPOINTS = new Set([
   "/register",
   "/auth/setup-admin",
   "/auth/setup-status",
+  "/auth/forgot-password",
+  "/auth/reset-password",
   "/me"
 ]);
 
