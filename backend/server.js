@@ -26,7 +26,7 @@ const {
   sendPasswordResetEmail,
   getEmailConfig
 } = require("./services/emailService");
-const { logServerError } = require("./utils/logger");
+const { logServerError, createSafeStartupError } = require("./utils/logger");
 const {
   cleanString,
   normalizeEmail,
@@ -46,7 +46,7 @@ const configureJwtSecret = (isProduction) => {
 
   if (!configured) {
     if (isProduction) {
-      throw new Error(
+      throw createSafeStartupError(
         "JWT_SECRET environment variable is required in production."
       );
     }
@@ -56,7 +56,7 @@ const configureJwtSecret = (isProduction) => {
         "existing sessions will be invalidated on restart. Configure JWT_SECRET in .env for persistent sessions."
     );
   } else if (isProduction && Buffer.byteLength(configured, "utf8") < 32) {
-    throw new Error(
+    throw createSafeStartupError(
       "JWT_SECRET must be at least 32 bytes long in production."
     );
   } else {
@@ -97,7 +97,7 @@ const parseAndValidateCorsOrigins = (rawValue, isProduction) => {
   for (const entry of entries) {
     if (entry === "*") {
       if (isProduction) {
-        throw new Error(
+        throw createSafeStartupError(
           "CORS_ORIGINS cannot include wildcard '*' in production."
         );
       }
@@ -108,25 +108,25 @@ const parseAndValidateCorsOrigins = (rawValue, isProduction) => {
     try {
       parsed = new URL(entry);
     } catch {
-      throw new Error(
+      throw createSafeStartupError(
         "CORS_ORIGINS contains an invalid origin URL. Provide comma-separated http(s) origins."
       );
     }
 
     if (parsed.username || parsed.password) {
-      throw new Error(
+      throw createSafeStartupError(
         "CORS_ORIGINS entries must not contain embedded credentials."
       );
     }
 
     if (isProduction && parsed.protocol !== "https:") {
-      throw new Error(
+      throw createSafeStartupError(
         "CORS_ORIGINS entries must use https:// in production."
       );
     }
 
     if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
-      throw new Error(
+      throw createSafeStartupError(
         "CORS_ORIGINS entries must use http:// or https://."
       );
     }
@@ -962,7 +962,7 @@ const initializeApplication = async ({ allowDegradedDev = false } = {}) => {
       missing.push("DATABASE_URL (must be a valid postgres:// or postgresql:// URL)");
     }
     if (missing.length > 0) {
-      throw new Error(
+      throw createSafeStartupError(
         `Missing or invalid required production environment variable(s): ${missing.join(", ")}. ` +
           "Configure these secrets on the deployment service and redeploy. " +
           "Refusing to fall back to ephemeral secrets or in-memory storage."

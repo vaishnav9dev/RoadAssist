@@ -10,7 +10,8 @@ const createStore = () => {
   }
 
   if (isProduction) {
-    throw new Error(
+    const { createSafeStartupError } = require("../utils/logger");
+    throw createSafeStartupError(
       "DATABASE_URL environment variable is required in production. Refusing to fall back to in-memory storage."
     );
   }

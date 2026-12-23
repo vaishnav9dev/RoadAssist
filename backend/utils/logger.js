@@ -4,7 +4,20 @@ const redactSensitiveText = (value) =>
     .replace(/Bearer\s+[A-Za-z0-9._\-]+/gi, "Bearer [REDACTED]")
     .replace(/eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/g, "[JWT_REDACTED]")
     .replace(/\bre_[A-Za-z0-9_]{8,}\b/g, "re_[REDACTED]")
-    .replace(/(password|token|secret|api[_-]?key|cookie|authorization)=([^\s&"']+)/gi, "$1=[REDACTED]");
+    .replace(
+      /(password|token|secret|jwt[_-]?secret|database[_-]?url|api[_-]?key|cookie|authorization)=([^\s&"']+)/gi,
+      "$1=[REDACTED]"
+    );
+
+const createSafeStartupError = (message, { code = null, name = "Error" } = {}) => {
+  const err = new Error(String(message || "Startup configuration error."));
+  err.name = typeof name === "string" && name ? name : "Error";
+  if (typeof code === "string" && code) {
+    err.code = code;
+  }
+  err.safeStartupLog = true;
+  return err;
+};
 
 const sanitizeErrorForLog = (error, { isProduction = process.env.NODE_ENV === "production" } = {}) => {
   if (!error) {
@@ -25,8 +38,14 @@ const sanitizeErrorForLog = (error, { isProduction = process.env.NODE_ENV === "p
     ...(code ? { code } : {})
   };
 
-  if (!isProduction && typeof error.message === "string" && error.message.trim()) {
-    summary.message = redactSensitiveText(error.message).slice(0, 300);
+  const allowMessage =
+    typeof error.message === "string" &&
+    error.message.trim() &&
+    (!isProduction || error.safeStartupLog === true);
+
+  if (allowMessage) {
+    const maxLen = error.safeStartupLog === true ? 600 : 300;
+    summary.message = redactSensitiveText(error.message).slice(0, maxLen);
   }
 
   return summary;
@@ -38,6 +57,7 @@ const logServerError = (context, error) => {
 
 module.exports = {
   redactSensitiveText,
+  createSafeStartupError,
   sanitizeErrorForLog,
   logServerError
 };

@@ -7,6 +7,7 @@ const {
   MECHANIC_STATUS_TRANSITIONS
 } = require("./constants");
 const { AppError, normalizeEmail } = require("../utils/validation");
+const { createSafeStartupError } = require("../utils/logger");
 
 const formatRequestRecord = (req, photo = req.photo, history = req.history) => {
   if (!req) return null;
@@ -135,9 +136,9 @@ const createPrismaStore = () => {
       await prisma.$connect();
     } catch (error) {
       const diagnostic = diagnoseDatabaseConnectionError(process.env.DATABASE_URL, error);
-      const wrapped = new Error(diagnostic);
-      wrapped.code = error?.errorCode || error?.code;
-      throw wrapped;
+      throw createSafeStartupError(diagnostic, {
+        code: error?.errorCode || error?.code
+      });
     }
 
     // Ensure core 5 service categories exist idempotently

@@ -2504,3 +2504,112 @@ test("Public Beta Task 1: /public-config flags, production photo upload 503 guar
     restoreBetaEnv();
   }
 });
+
+test("Safe production startup diagnostics log known-safe config and redacted DB messages while keeping arbitrary errors and stacks hidden", async () => {
+  const {
+    createSafeStartupError,
+    sanitizeErrorForLog
+  } = require("../utils/logger");
+  const {
+    initializeApplication,
+    parseAndValidateCorsOrigins
+  } = require("../server");
+
+  const prevEnv = process.env.NODE_ENV;
+  const prevDb = process.env.DATABASE_URL;
+  const prevJwt = process.env.JWT_SECRET;
+  const prevCors = process.env.CORS_ORIGINS;
+
+  const restore = () => {
+    if (prevEnv === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = prevEnv;
+    if (prevDb === undefined) delete process.env.DATABASE_URL;
+    else process.env.DATABASE_URL = prevDb;
+    if (prevJwt === undefined) delete process.env.JWT_SECRET;
+    else process.env.JWT_SECRET = prevJwt;
+    if (prevCors === undefined) delete process.env.CORS_ORIGINS;
+    else process.env.CORS_ORIGINS = prevCors;
+  };
+
+  try {
+    // 1. Safe env-validation errors preserve useful message (no stack) in production
+    process.env.NODE_ENV = "production";
+    process.env.JWT_SECRET = "too-short";
+    process.env.DATABASE_URL = "mysql://user:pass@host:3306/db";
+    delete process.env.CORS_ORIGINS;
+
+    let caughtInitErr = null;
+    try {
+      await initializeApplication({ allowDegradedDev: false });
+    } catch (err) {
+      caughtInitErr = err;
+    }
+    assert.ok(caughtInitErr);
+    assert.equal(caughtInitErr.safeStartupLog, true);
+    const prodInitSummary = sanitizeErrorForLog(caughtInitErr, { isProduction: true });
+    assert.equal(prodInitSummary.name, "Error");
+    assert.equal(prodInitSummary.stack, undefined);
+    assert.match(prodInitSummary.message, /JWT_SECRET.*32 bytes/i);
+    assert.match(prodInitSummary.message, /DATABASE_URL.*postgres/i);
+    assert.ok(!prodInitSummary.message.includes("too-short"));
+    assert.ok(!prodInitSummary.message.includes("mysql://user:pass"));
+
+    // 2. CORS validation error also logs safe message in production
+    let corsErr = null;
+    try {
+      parseAndValidateCorsOrigins("*", true);
+    } catch (err) {
+      corsErr = err;
+    }
+    assert.ok(corsErr);
+    const prodCorsSummary = sanitizeErrorForLog(corsErr, { isProduction: true });
+    assert.match(prodCorsSummary.message, /wildcard/i);
+    assert.equal(prodCorsSummary.stack, undefined);
+
+    // 3. Redacted DB diagnostic marked safe preserves code & redacted message in production
+    const dbDiag = diagnoseDatabaseConnectionError(
+      "postgresql://postgres.ref:SuperSecret@aws-0-ap-south-1.pooler.supabase.com:5432/postgres",
+      {
+        errorCode: "P1000",
+        message:
+          "Authentication failed for postgresql://postgres.ref:SuperSecret@aws-0-ap-south-1.pooler.supabase.com:5432/postgres"
+      }
+    );
+    const dbErr = createSafeStartupError(dbDiag, { code: "P1000" });
+    const prodDbSummary = sanitizeErrorForLog(dbErr, { isProduction: true });
+    assert.equal(prodDbSummary.code, "P1000");
+    assert.equal(prodDbSummary.stack, undefined);
+    assert.match(prodDbSummary.message, /\[REDACTED\]/);
+    assert.ok(!prodDbSummary.message.includes("SuperSecret"));
+
+    // 4. Secret-like strings inside a safe startup error are still redacted
+    const noisySafeErr = createSafeStartupError(
+      "Bad config JWT_SECRET=myjwt123 DATABASE_URL=postgres://u:pw@h:5432/db " +
+        "Bearer abc.def.ghi re_secretkey12345 password=pw123 token=tok123"
+    );
+    const noisySummary = sanitizeErrorForLog(noisySafeErr, { isProduction: true });
+    assert.equal(noisySummary.stack, undefined);
+    for (const secret of ["myjwt123", "u:pw@h", "abc.def.ghi", "re_secretkey12345", "pw123", "tok123"]) {
+      assert.ok(!noisySummary.message.includes(secret), `Expected ${secret} to be redacted`);
+    }
+
+    // 5. Arbitrary runtime errors remain completely hidden in production (no message, no stack)
+    const arbitraryErr = Object.assign(
+      new Error("Unexpected internal failure with secret=do-not-expose"),
+      { name: "TypeError" }
+    );
+    const prodArbitrary = sanitizeErrorForLog(arbitraryErr, { isProduction: true });
+    assert.deepEqual(prodArbitrary, { name: "TypeError" });
+    assert.equal(prodArbitrary.message, undefined);
+    assert.equal(prodArbitrary.stack, undefined);
+
+    // 6. Existing development logging still includes redacted message for arbitrary errors
+    const devArbitrary = sanitizeErrorForLog(arbitraryErr, { isProduction: false });
+    assert.equal(devArbitrary.name, "TypeError");
+    assert.equal(devArbitrary.stack, undefined);
+    assert.match(devArbitrary.message, /Unexpected internal failure/i);
+    assert.ok(!devArbitrary.message.includes("do-not-expose"));
+  } finally {
+    restore();
+  }
+});
