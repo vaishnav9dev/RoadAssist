@@ -21,23 +21,14 @@
 .ra-brand {
   display: inline-flex;
   align-items: center;
-  gap: 10px;
-  font-family: var(--ra-font-display);
-  font-size: 20px;
-  font-weight: 800;
-  color: var(--ra-navy-900);
-  letter-spacing: -0.025em;
+  gap: 8px;
   white-space: nowrap;
   flex-shrink: 0;
+  transition: opacity var(--ra-duration) var(--ra-ease);
 }
 
 .ra-brand:hover {
-  color: var(--ra-navy-950);
-}
-
-.ra-brand-mark {
-  color: var(--ra-navy-900);
-  flex-shrink: 0;
+  opacity: 0.92;
 }
 
 .ra-beta-tag {
@@ -264,6 +255,21 @@
 
   .ra-nav-mobile {
     display: block;
+  }
+}
+
+@media (max-width: 640px) {
+  .ra-brand .ra-brand-logo {
+    gap: 8px;
+  }
+
+  .ra-brand .ra-brand-logo-icon {
+    width: 26px;
+    height: 26px;
+  }
+
+  .ra-brand .ra-brand-logo-wordmark {
+    font-size: 18px;
   }
 }
 

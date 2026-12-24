@@ -2,7 +2,8 @@ import { useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { getDashboardPathForRole } from "../services/api";
-import { IconBrandMark, IconClose, IconMenu } from "./Icons";
+import BrandLogo from "./BrandLogo";
+import { IconClose, IconMenu } from "./Icons";
 import "../styles/navbar.css";
 
 function Navbar() {
@@ -123,8 +124,7 @@ function Navbar() {
     <header className="ra-navbar">
       <div className="ra-navbar-inner">
         <Link to="/" className="ra-brand">
-          <IconBrandMark size={28} className="ra-brand-mark" />
-          <span>RoadAssist</span>
+          <BrandLogo size="md" tone="dark" />
           <span className="ra-beta-tag">Public Beta</span>
         </Link>
 

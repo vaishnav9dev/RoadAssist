@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useNavigate, Link } from "react-router-dom";
 import { apiRequest } from "../services/api";
 import Alert from "../components/Alert";
-import { IconBrandMark } from "../components/Icons";
+import BrandLogo from "../components/BrandLogo";
 import "../styles/register.css";
 
 function RegisterPage() {
@@ -77,8 +77,7 @@ function RegisterPage() {
         <div className="ra-auth-visual-scrim" />
         <div className="ra-auth-visual-content">
           <Link to="/" className="ra-auth-visual-brand">
-            <IconBrandMark size={28} />
-            <span>RoadAssist</span>
+            <BrandLogo size="lg" tone="light" />
           </Link>
           <h2>Create your customer account in under a minute.</h2>
           <p>
@@ -91,8 +90,7 @@ function RegisterPage() {
       <main className="ra-auth-panel">
         <div className="ra-auth-card">
           <Link to="/" className="ra-auth-mobile-brand">
-            <IconBrandMark size={24} />
-            <span>RoadAssist</span>
+            <BrandLogo size="sm" tone="dark" />
           </Link>
 
           <h1>Create account</h1>

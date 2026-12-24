@@ -9,16 +9,6 @@ const baseProps = {
   "aria-hidden": true
 };
 
-export function IconBrandMark({ size = 24, className = "" }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 28 28" fill="none" className={className} aria-hidden="true">
-      <rect width="28" height="28" rx="7" fill="currentColor" />
-      <path d="M9 21L12.5 7M19 21L15.5 7" stroke="#FFFFFF" strokeWidth="2.1" strokeLinecap="round" />
-      <path d="M14 9V11.5M14 14.5V17M14 20V21" stroke="#4ADE80" strokeWidth="2" strokeLinecap="round" />
-    </svg>
-  );
-}
-
 export function IconShield({ size = 20 }) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" {...baseProps}>

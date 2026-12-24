@@ -18,7 +18,7 @@
   padding: var(--ra-space-12);
 }
 
-.ra-auth-visual img {
+.ra-auth-visual > img {
   position: absolute;
   inset: 0;
   width: 100%;
@@ -50,11 +50,6 @@
 .ra-auth-visual-brand {
   display: inline-flex;
   align-items: center;
-  gap: 10px;
-  color: #ffffff;
-  font-family: var(--ra-font-display);
-  font-size: 20px;
-  font-weight: 800;
   margin-bottom: var(--ra-space-4);
 }
 
@@ -92,11 +87,6 @@
 .ra-auth-mobile-brand {
   display: none;
   align-items: center;
-  gap: 8px;
-  font-family: var(--ra-font-display);
-  font-size: 18px;
-  font-weight: 800;
-  color: var(--ra-navy-900);
   margin-bottom: var(--ra-space-5);
 }
 

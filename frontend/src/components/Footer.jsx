@@ -1,5 +1,5 @@
 import { Link } from "react-router-dom";
-import { IconBrandMark } from "./Icons";
+import BrandLogo from "./BrandLogo";
 
 function Footer() {
   return (
@@ -8,8 +8,7 @@ function Footer() {
         <div className="ra-footer-grid">
           <div>
             <Link to="/" className="ra-footer-brand">
-              <IconBrandMark size={24} />
-              <span>RoadAssist</span>
+              <BrandLogo size="sm" tone="light" />
             </Link>
             <p className="ra-footer-desc">
               Connecting stranded car and bike owners with administrator-approved

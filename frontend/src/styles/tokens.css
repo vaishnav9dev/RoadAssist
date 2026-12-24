@@ -918,14 +918,84 @@ img {
   border-bottom: 1px solid rgba(255, 255, 255, 0.1);
 }
 
+/* Shared Brand Logo — matches /favicon.svg identity */
+.ra-brand-logo {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  line-height: 1;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.ra-brand-logo-icon {
+  display: block;
+  flex-shrink: 0;
+  border-radius: 22%;
+  object-fit: contain;
+}
+
+.ra-brand-logo-wordmark {
+  display: inline-flex;
+  align-items: baseline;
+  font-family: var(--ra-font-display);
+  font-weight: 800;
+  letter-spacing: -0.025em;
+  line-height: 1;
+}
+
+.ra-brand-logo--sm .ra-brand-logo-icon {
+  width: 26px;
+  height: 26px;
+}
+
+.ra-brand-logo--sm .ra-brand-logo-wordmark {
+  font-size: 18px;
+}
+
+.ra-brand-logo--md .ra-brand-logo-icon {
+  width: 30px;
+  height: 30px;
+}
+
+.ra-brand-logo--md .ra-brand-logo-wordmark {
+  font-size: 20px;
+}
+
+.ra-brand-logo--lg {
+  gap: 10px;
+}
+
+.ra-brand-logo--lg .ra-brand-logo-icon {
+  width: 32px;
+  height: 32px;
+}
+
+.ra-brand-logo--lg .ra-brand-logo-wordmark {
+  font-size: 21px;
+}
+
+/* Dark text tone for light backgrounds (navbar, mobile auth cards) */
+.ra-brand-logo--dark .ra-brand-logo-primary {
+  color: var(--ra-navy-900);
+}
+
+.ra-brand-logo--dark .ra-brand-logo-accent {
+  color: #047857;
+}
+
+/* Light text tone for dark backgrounds (footer, auth visual panel) */
+.ra-brand-logo--light .ra-brand-logo-primary {
+  color: #ffffff;
+}
+
+.ra-brand-logo--light .ra-brand-logo-accent {
+  color: #34d399;
+}
+
 .ra-footer-brand {
   display: inline-flex;
   align-items: center;
-  gap: 10px;
-  color: #ffffff;
-  font-family: var(--ra-font-display);
-  font-size: 18px;
-  font-weight: 700;
   margin-bottom: var(--ra-space-3);
 }
 

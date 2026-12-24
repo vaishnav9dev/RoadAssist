@@ -3,7 +3,7 @@ import { useNavigate, useLocation, Link } from "react-router-dom";
 import { apiRequest, getDashboardPathForRole } from "../services/api";
 import { useAuth } from "../context/AuthContext";
 import Alert from "../components/Alert";
-import { IconBrandMark } from "../components/Icons";
+import BrandLogo from "../components/BrandLogo";
 import "../styles/login.css";
 
 function LoginPage() {
@@ -145,8 +145,7 @@ function LoginPage() {
         <div className="ra-auth-visual-scrim" />
         <div className="ra-auth-visual-content">
           <Link to="/" className="ra-auth-visual-brand">
-            <IconBrandMark size={28} />
-            <span>RoadAssist</span>
+            <BrandLogo size="lg" tone="light" />
           </Link>
           <h2>Dependable roadside coordination when plans stall.</h2>
           <p>
@@ -159,8 +158,7 @@ function LoginPage() {
       <main className="ra-auth-panel">
         <div className="ra-auth-card">
           <Link to="/" className="ra-auth-mobile-brand">
-            <IconBrandMark size={24} />
-            <span>RoadAssist</span>
+            <BrandLogo size="sm" tone="dark" />
           </Link>
 
           <h1>{showSetupAdmin ? "First-Run Admin Setup" : "Sign in"}</h1>
